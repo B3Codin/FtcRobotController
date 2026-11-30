@@ -70,6 +70,8 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
     static final double START_Y_MM = -217.4;
     // Pivot is 48 mm behind the odometry reference, with no lateral offset.
     private static final double TURRET_OFFSET_X_MM = 48.0;
+    // Same midfield boundary as the original JackbotsTeleOp, in arena coordinates.
+    private static final double GOAL_SWITCH_X_MM = 1829.0;
 
     // TODO: replace all four placeholders with measured up/down positions.
     private static final double INTAKE_LEFT_UP_POSITION = 0.73;
@@ -129,6 +131,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
     private int sampledTurretTicks;
     private boolean diagnosticEncoderValid;
     private double diagnosticTarget = Double.NaN;
+    private FieldGoal diagnosticGoal = FieldGoal.forRobotX(START_X_MM);
     private double diagnosticPower;
     private boolean diagnosticFlywheelsEnabled, diagnosticBlockerOpen;
     private double diagnosticRollerPower;
@@ -204,7 +207,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
             telemetry.addLine("X: toggle flywheels on/off | B: toggle intake up/down | Hold Y: open blocker");
             telemetry.addLine("Intake starts DOWN; rollers stay at full power when running.");
             telemetry.addLine(ColorConfirmation.REQUIRED_SECONDS + " seconds of color raises intake and turns RGBs green.");
-            telemetry.addLine("Release Y: lower intake | Next auto raise waits for the sensor to clear first.");
+            telemetry.addLine("Color lost: lower intake | B: manual intake toggle | Y: blocker only.");
             telemetry.addLine("LB/RB run rollers with the intake UP or DOWN. Held RB overrides intake.");
             telemetry.addLine("Keep robot still during INIT for odometry calibration.");
             telemetry.update();
@@ -245,7 +248,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
             // A held while pressing START must be released/re-pressed to reset X/Y.
             boolean previousA = gamepad1.a, previousX = false;
             boolean flywheelsEnabled = false;
-            IntakeControl intake = new IntakeControl(gamepad1.y);
+            IntakeControl intake = new IntakeControl();
             RollerControl rollers = new RollerControl(gamepad1.left_bumper);
 
             while (opModeIsActive()) {
@@ -270,7 +273,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                 Pose2D pose = odo.getPosition();
                 if (startingPose.initialized && a && !previousA) {
                     // Reset distance once per press without changing field-drive alignment
-                    // or moving the fixed arena goal.
+                    // or moving the field goals / goal-selection boundary.
                     fieldCoordinates.resetLocalXY(pose.getX(DistanceUnit.MM), pose.getY(DistanceUnit.MM));
                     pose = new Pose2D(DistanceUnit.METER, 0.0, 0.0,
                             AngleUnit.RADIANS, pose.getHeading(AngleUnit.RADIANS));
@@ -297,7 +300,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                 int green = scaleColorChannel(colors.green, peak);
                 int blue = scaleColorChannel(colors.blue, peak);
                 boolean colorDetected = detectsColor(colors);
-                intake.update(colorDetected, clock.seconds(), y, b);
+                intake.update(colorDetected, clock.seconds(), b);
                 double indicatorPosition = intake.colorConfirmed ? RGB_GREEN : RGB_PURPLE;
                 for (ServoImplEx indicator : indicators) {
                     indicator.setPosition(indicatorPosition);
@@ -421,11 +424,13 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         double robotY = fieldCoordinates.y(pose.getY(DistanceUnit.MM));
         // Use the odometry heading in radians for trig; the drive offset is separate.
         double currentHeading = pose.getHeading(AngleUnit.RADIANS);
-        FieldGoal goal = FieldGoal.activeGoal;
-        TurretTarget target = new TurretTarget(robotX, robotY, currentHeading, goal);
+        TurretTarget target = new TurretTarget(robotX, robotY, currentHeading);
+        FieldGoal goal = target.goal;
         diagnosticTarget = target.idealTheta;
+        diagnosticGoal = goal;
 
         telemetry.addData("Field robot X / Y (mm)", "%.1f / %.1f", robotX, robotY);
+        telemetry.addData("Selected goal", goal == FieldGoal.redBackGoal ? "Back" : "Front");
         telemetry.addData("Goal X / Y (mm)", "%.1f / %.1f", goal.xMm, goal.yMm);
         telemetry.addData("Turret pivot X / Y (mm)", "%.1f / %.1f", target.pivotX, target.pivotY);
         telemetry.addData("Turret desired angle (Degrees)", "%.2f", target.idealTheta);
@@ -452,7 +457,11 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         private static final FieldGoal redBackGoal = new FieldGoal(2241.0, -1500.0);
         private static final FieldGoal blueFrontGoal = new FieldGoal(1432.0, -2173.0);
         private static final FieldGoal blueBackGoal = new FieldGoal(2235.0, -2168.0);
-        static final FieldGoal activeGoal = redFrontGoal;
+
+        static FieldGoal forRobotX(double fieldXMM) {
+            // Exactly on midfield still uses front, matching the original TeleOp.
+            return fieldXMM > GOAL_SWITCH_X_MM ? redBackGoal : redFrontGoal;
+        }
 
         final double xMm, yMm;
 
@@ -464,9 +473,12 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
 
     /** Field distances in mm; CCW heading in radians; clockwise turret target in degrees. */
     static final class TurretTarget {
+        final FieldGoal goal;
         final double pivotX, pivotY, idealTheta;
 
-        TurretTarget(double robotX, double robotY, double currentHeading, FieldGoal goal) {
+        TurretTarget(double robotX, double robotY, double currentHeading) {
+            // Select by the robot's arena X, not local reset X or the offset turret pivot.
+            goal = FieldGoal.forRobotX(robotX);
             pivotX = robotX - TURRET_OFFSET_X_MM * Math.cos(currentHeading);
             pivotY = robotY - TURRET_OFFSET_X_MM * Math.sin(currentHeading);
             double diffX = goal.xMm - pivotX;
@@ -560,7 +572,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         double now = diagnosticClock.seconds();
         diagnosticLog.record(now, event, turret.state(), force,
                 diagnosticPhase, x, y, fieldCoordinates.x(x), fieldCoordinates.y(y), heading,
-                FieldGoal.activeGoal.xMm, FieldGoal.activeGoal.yMm, sampledTurretTicks, diagnosticEncoderValid,
+                diagnosticGoal.xMm, diagnosticGoal.yMm, sampledTurretTicks, diagnosticEncoderValid,
                 turret.referenceTicks, turret.signedTicks, turret.referenceAngleDegrees,
                 turret.referenceEstablished, startingPose.initialized,
                 turret.angleDegrees(), diagnosticTarget, diagnosticTarget - turret.angleDegrees(), diagnosticPower,
@@ -1104,54 +1116,36 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         }
     }
 
-    /** One automatic lift per ball; lowering waits for a clear sensor before another auto lift. */
+    /** Confirm color to raise; loss of color lowers independently of the shooting button. */
     static final class IntakeControl {
-        // Ignore brief color dropouts while a shot or a lowering intake passes the sensor.
-        private static final double CLEAR_TO_REARM_SECONDS = 0.10;
         private final ColorConfirmation confirmation = new ColorConfirmation();
-        private boolean previousY, previousB;
-        private double clearSince = Double.NaN;
+        private boolean previousDetected, previousB;
         boolean autoRaiseArmed = true;
         boolean intakeUp, colorConfirmed;
 
-        IntakeControl(boolean yHeldAtStart) {
-            previousY = yHeldAtStart;
-        }
-
-        void update(boolean detected, double now, boolean y, boolean b) {
+        void update(boolean detected, double now, boolean b) {
             colorConfirmed = confirmation.update(detected, now);
-            if (detected) {
-                clearSince = Double.NaN;
-            } else if (!autoRaiseArmed) {
-                if (Double.isNaN(clearSince)) clearSince = now;
-                if (now - clearSince >= CLEAR_TO_REARM_SECONDS) autoRaiseArmed = true;
-            }
+            if (!detected) autoRaiseArmed = true;
 
-            if (previousY && !y) {
-                lowerAndWaitForClear(detected, now);
-            } else if (b && !previousB) {
+            if (b && !previousB) {
                 // Manual toggles take priority even while the sensor still sees a ball.
                 intakeUp = !intakeUp;
-                if (!intakeUp) lowerAndWaitForClear(detected, now);
+                if (!intakeUp) autoRaiseArmed = false;
+            } else if (previousDetected && !detected) {
+                // Act on color loss so a manual B raise can still hold on an empty sensor.
+                intakeUp = false;
             } else if (colorConfirmed && autoRaiseArmed) {
                 intakeUp = true;
                 autoRaiseArmed = false;
             }
-            previousY = y;
+            previousDetected = detected;
             previousB = b;
-        }
-
-        private void lowerAndWaitForClear(boolean detected, double now) {
-            intakeUp = false;
-            autoRaiseArmed = false;
-            clearSince = detected ? Double.NaN : now;
-            colorConfirmed = confirmation.update(false, now);
         }
     }
 
     /** Require uninterrupted detection; every clear reading starts the wait over. */
     static final class ColorConfirmation {
-        private static final double REQUIRED_SECONDS = 0.35;
+        private static final double REQUIRED_SECONDS = 0.5;
         private double detectedSince = Double.NaN;
 
         boolean update(boolean detected, double nowSeconds) {

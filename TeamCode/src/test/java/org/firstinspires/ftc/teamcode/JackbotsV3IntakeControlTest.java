@@ -1,6 +1,6 @@
 package org.firstinspires.ftc.teamcode;
 
-/** Regression checks for lingering ball readings after shooting and manual lowering. */
+/** Sensor-driven intake control, confirmation timing, and manual override checks. */
 public final class JackbotsV3IntakeControlTest {
     private static int checks;
 
@@ -9,121 +9,97 @@ public final class JackbotsV3IntakeControlTest {
         if (!condition) throw new AssertionError(message);
     }
 
-    private static JackbotsTeleOpv3.IntakeControl loadedIntake(boolean yHeldAtStart) {
-        JackbotsTeleOpv3.IntakeControl intake = new JackbotsTeleOpv3.IntakeControl(yHeldAtStart);
-        intake.update(true, 0, yHeldAtStart, false);
-        intake.update(true, 0.4, yHeldAtStart, false);
-        expect(intake.intakeUp && intake.colorConfirmed, "A confirmed ball raises the intake");
+    private static JackbotsTeleOpv3.IntakeControl loadedIntake() {
+        JackbotsTeleOpv3.IntakeControl intake = new JackbotsTeleOpv3.IntakeControl();
+        intake.update(true, 0, false);
+        intake.update(true, 0.5, false);
+        expect(intake.intakeUp && intake.colorConfirmed, "Half a second of color raises the intake");
         return intake;
     }
 
     private static void confirmationTiming() {
         JackbotsTeleOpv3.ColorConfirmation confirmation = new JackbotsTeleOpv3.ColorConfirmation();
         expect(!confirmation.update(true, 0), "First detection starts the timer");
-        expect(!confirmation.update(true, 0.25), "Old 0.25-second threshold no longer confirms");
-        expect(!confirmation.update(true, 0.349), "Detection must last the full 0.35 seconds");
-        expect(confirmation.update(true, 0.35), "0.35 seconds of uninterrupted color confirms");
-        expect(!confirmation.update(false, 0.4), "A clear reading clears confirmation");
-        expect(!confirmation.update(true, 0.5), "Next detection starts fresh");
-        expect(!confirmation.update(true, 0.849), "Intervals cannot accumulate across clear readings");
-        expect(confirmation.update(true, 0.851), "A fresh full interval confirms again");
+        expect(!confirmation.update(true, 0.35), "Old threshold no longer confirms");
+        expect(!confirmation.update(true, 0.499), "Detection must last the full half second");
+        expect(confirmation.update(true, 0.5), "Exactly half a second confirms");
+        expect(!confirmation.update(false, 0.6), "A clear reading clears confirmation");
+        expect(!confirmation.update(true, 1), "Next detection starts fresh");
+        expect(!confirmation.update(true, 1.499), "Intervals cannot accumulate across clear readings");
+        expect(confirmation.update(true, 1.5), "A fresh full interval confirms again");
 
-        JackbotsTeleOpv3.IntakeControl intake = new JackbotsTeleOpv3.IntakeControl(false);
-        intake.update(true, 0, false, false);
-        intake.update(true, 0.349, false, false);
-        expect(!intake.intakeUp && !intake.colorConfirmed, "Intake and indicators wait for the new threshold");
-        intake.update(true, 0.35, false, false);
-        expect(intake.intakeUp && intake.colorConfirmed, "Intake and indicators use the same confirmation");
+        JackbotsTeleOpv3.IntakeControl intake = new JackbotsTeleOpv3.IntakeControl();
+        intake.update(true, 0, false);
+        intake.update(true, 0.499, false);
+        expect(!intake.intakeUp && !intake.colorConfirmed, "Intake and indicators wait for confirmation");
+        intake.update(false, 0.4995, false);
+        intake.update(true, 1, false);
+        intake.update(true, 1.499, false);
+        expect(!intake.intakeUp, "Interrupted detection restarts the intake timer too");
+        intake.update(true, 1.5, false);
+        expect(intake.intakeUp && intake.colorConfirmed, "Intake and indicators confirm together");
     }
 
-    private static void shootingRelease() {
-        JackbotsTeleOpv3.IntakeControl intake = loadedIntake(false);
-        intake.update(true, 0.5, true, false);
-        intake.update(true, 1, true, false);
-        expect(intake.intakeUp, "Holding Y keeps the loaded intake up");
-        intake.update(true, 1.1, false, true);
-        expect(!intake.intakeUp && !intake.colorConfirmed,
-                "Y release lowers and clears confirmation even when B and color are held");
-        for (int i = 1; i <= 40; i++) {
-            intake.update(true, 1.1 + i * 0.05, false, i < 10);
-            expect(!intake.intakeUp, "Lingering color cannot reverse the down command");
-        }
+    private static void colorLossLowers() {
+        JackbotsTeleOpv3.IntakeControl intake = loadedIntake();
+        intake.update(true, 1, false);
+        expect(intake.intakeUp, "Intake stays up while color remains");
+        intake.update(false, 1.01, false);
+        expect(!intake.intakeUp && !intake.colorConfirmed, "First clear reading lowers and clears green without shooting");
+        intake.update(false, 1.02, false);
+        expect(!intake.intakeUp, "Continued clear readings keep the intake down");
 
-        // A one-frame dropout must not make the lingering ball look like a new ball.
-        intake.update(false, 3.2, false, false);
-        intake.update(true, 3.25, false, false);
-        intake.update(true, 3.7, false, false);
-        expect(!intake.intakeUp, "Short sensor dropout cannot re-arm automatic raising");
-
-        intake.update(false, 4, false, false);
-        intake.update(false, 4.101, false, false);
-        expect(!intake.intakeUp && !intake.colorConfirmed, "Clearing sensor leaves intake down");
-        intake.update(true, 4.2, false, false);
-        intake.update(true, 4.549, false, false);
-        expect(!intake.intakeUp, "New ball still needs a full detection interval");
-        intake.update(true, 4.551, false, false);
-        expect(intake.intakeUp && intake.colorConfirmed, "New ball raises intake after the sensor has cleared");
-
-        // Every shot must establish a new down/re-arm cycle, including consecutive shots.
-        intake.update(true, 5, true, false);
-        intake.update(true, 5.1, false, false);
-        intake.update(true, 5.6, false, false);
-        intake.update(true, 6, false, false);
-        expect(!intake.intakeUp, "Second shot also holds down against a lingering reading");
+        intake.update(true, 2, false);
+        intake.update(true, 2.499, false);
+        expect(!intake.intakeUp, "Next ball cannot raise early");
+        intake.update(true, 2.5, false);
+        expect(intake.intakeUp, "Next ball raises after half a second");
+        intake.update(false, 2.51, false);
+        intake.update(true, 2.52, false);
+        intake.update(true, 3.019, false);
+        expect(!intake.intakeUp, "Even a brief color loss lowers and restarts confirmation");
+        intake.update(true, 3.021, false);
+        expect(intake.intakeUp, "A brief color loss cannot permanently block the next lift");
     }
 
     private static void manualOverride() {
-        JackbotsTeleOpv3.IntakeControl intake = loadedIntake(false);
-        intake.update(true, 0.5, false, true);
-        expect(!intake.intakeUp, "B lowers even when color is confirmed");
-        intake.update(true, 0.6, false, true);
-        intake.update(true, 1.1, false, true);
-        expect(!intake.intakeUp, "Holding B and a lingering ball cannot raise the intake again");
-        intake.update(true, 1.2, false, false);
-        intake.update(true, 1.3, false, true);
-        expect(intake.intakeUp, "A fresh B press can manually raise while sensor re-arm is blocked");
-        intake.update(true, 1.4, false, false);
-        intake.update(true, 1.5, false, true);
-        expect(!intake.intakeUp, "Next B press lowers again");
-        intake.update(false, 1.6, false, false);
-        intake.update(false, 1.701, false, false);
-        intake.update(true, 1.8, false, false);
-        intake.update(true, 2.151, false, false);
-        expect(intake.intakeUp, "Manual lowering also re-arms for a new ball after clear");
-    }
+        JackbotsTeleOpv3.IntakeControl intake = loadedIntake();
+        intake.update(true, 0.6, true);
+        expect(!intake.intakeUp, "B lowers even with confirmed color");
+        intake.update(true, 1, true);
+        intake.update(true, 2, true);
+        expect(!intake.intakeUp, "Held B and the same ball cannot undo manual lowering");
+        intake.update(true, 2.1, false);
+        intake.update(true, 2.2, true);
+        expect(intake.intakeUp, "A new B press can manually raise");
+        intake.update(false, 2.3, true);
+        expect(!intake.intakeUp, "Color loss lowers a manual raise even if B remains held");
+        intake.update(true, 3, false);
+        intake.update(true, 3.5, false);
+        expect(intake.intakeUp, "Color loss re-arms detection after manual override");
 
-    private static void startupAndClearRelease() {
-        JackbotsTeleOpv3.IntakeControl intake = loadedIntake(true);
-        intake.update(true, 0.5, false, false);
-        intake.update(true, 0.6, false, false);
-        intake.update(true, 1.1, false, false);
-        expect(!intake.intakeUp, "Y held at START still gets a persistent lower on release");
+        intake = new JackbotsTeleOpv3.IntakeControl();
+        intake.update(false, 0, false);
+        expect(!intake.intakeUp, "Starts down on an empty sensor");
+        intake.update(false, 0.1, true);
+        intake.update(false, 0.2, true);
+        intake.update(false, 0.3, false);
+        expect(intake.intakeUp, "B can park intake up while the sensor remains empty");
+        intake.update(true, 0.4, false);
+        intake.update(false, 0.45, false);
+        expect(!intake.intakeUp, "Losing even an unconfirmed color lowers a manually raised intake");
 
-        intake = loadedIntake(false);
-        intake.update(false, 0.5, true, false);
-        expect(intake.intakeUp, "A clear sensor while shooting does not lower early");
-        intake.update(false, 0.6, false, false);
-        expect(!intake.intakeUp, "Release lowers even when the ball has already cleared");
-        intake.update(false, 0.701, false, false);
-        intake.update(true, 0.8, false, false);
-        intake.update(true, 1.151, false, false);
-        expect(intake.intakeUp, "An already-clear sensor can re-arm normally after release");
-
-        intake = new JackbotsTeleOpv3.IntakeControl(false);
-        intake.update(false, 0, false, true);
-        expect(intake.intakeUp, "B can raise without a ball");
-        intake.update(false, 0.1, false, true);
-        expect(intake.intakeUp, "Held B toggles only once");
-        intake.update(false, 0.2, true, false);
-        intake.update(false, 0.3, false, true);
-        expect(!intake.intakeUp, "Shoot release takes priority over simultaneous B");
+        intake.update(true, 1, false);
+        intake.update(false, 1.1, true);
+        expect(intake.intakeUp, "Fresh B input takes priority over simultaneous color loss");
+        intake.update(false, 1.2, true);
+        expect(intake.intakeUp, "Holding B cannot toggle repeatedly");
     }
 
     public static void main(String[] args) {
-        if (args.length == 0 || args[0].equals("timing")) confirmationTiming();
-        if (args.length == 0 || args[0].equals("shooting")) shootingRelease();
-        if (args.length == 0 || args[0].equals("manual")) manualOverride();
-        if (args.length == 0 || args[0].equals("startup")) startupAndClearRelease();
+        confirmationTiming();
+        colorLossLowers();
+        manualOverride();
         System.out.println("Passed " + checks + " v3 intake control checks.");
     }
 }
