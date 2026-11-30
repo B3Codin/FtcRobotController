@@ -202,8 +202,9 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
             telemetry.addData("Left turret connection", leftTurretServo.getConnectionInfo());
             telemetry.addData("Right turret connection", rightTurretServo.getConnectionInfo());
             telemetry.addLine("X: toggle flywheels on/off | B: toggle intake up/down | Hold Y: open blocker");
-            telemetry.addLine("Intake starts DOWN. 0.25 seconds of color raises intake; rollers stay at full power when running.");
-            telemetry.addLine("Release Y: lower intake | RGBs: purple, green after 0.25 seconds of color.");
+            telemetry.addLine("Intake starts DOWN; rollers stay at full power when running.");
+            telemetry.addLine(ColorConfirmation.REQUIRED_SECONDS + " seconds of color raises intake and turns RGBs green.");
+            telemetry.addLine("Release Y: lower intake | Next auto raise waits for the sensor to clear first.");
             telemetry.addLine("LB/RB run rollers with the intake UP or DOWN. Held RB overrides intake.");
             telemetry.addLine("Keep robot still during INIT for odometry calibration.");
             telemetry.update();
@@ -350,9 +351,10 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                 writeDiagnostics(a && !previousA ? "LOCAL_XY_RESET" : "SAMPLE", a && !previousA);
 
                 telemetry.addData("Color detected", colorDetected);
-                telemetry.addData("Ball confirmed (0.25 seconds)", intake.colorConfirmed);
+                telemetry.addData("Ball confirmed (" + ColorConfirmation.REQUIRED_SECONDS + " seconds)", intake.colorConfirmed);
                 telemetry.addData("Ball RGB (0-255, peak-scaled)", "R %d | G %d | B %d", red, green, blue);
                 telemetry.addData("Intake", intake.intakeUp ? "UP" : "DOWN");
+                telemetry.addData("Auto intake raise", intake.autoRaiseArmed ? "Ready for next ball" : "Waiting for sensor to clear");
                 telemetry.addData("Intake rollers toggled on", rollers.intakeEnabled);
                 telemetry.addLine("LB: toggle intake rollers | Hold RB: outtake");
                 telemetry.addData("Distance (m) X", "%.3f", pose.getX(DistanceUnit.METER));
@@ -1102,10 +1104,14 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         }
     }
 
-    /** Intake and indicator state; Y release takes priority over a previous detection. */
+    /** One automatic lift per ball; lowering waits for a clear sensor before another auto lift. */
     static final class IntakeControl {
+        // Ignore brief color dropouts while a shot or a lowering intake passes the sensor.
+        private static final double CLEAR_TO_REARM_SECONDS = 0.10;
         private final ColorConfirmation confirmation = new ColorConfirmation();
         private boolean previousY, previousB;
+        private double clearSince = Double.NaN;
+        boolean autoRaiseArmed = true;
         boolean intakeUp, colorConfirmed;
 
         IntakeControl(boolean yHeldAtStart) {
@@ -1113,22 +1119,39 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         }
 
         void update(boolean detected, double now, boolean y, boolean b) {
+            colorConfirmed = confirmation.update(detected, now);
+            if (detected) {
+                clearSince = Double.NaN;
+            } else if (!autoRaiseArmed) {
+                if (Double.isNaN(clearSince)) clearSince = now;
+                if (now - clearSince >= CLEAR_TO_REARM_SECONDS) autoRaiseArmed = true;
+            }
+
             if (previousY && !y) {
-                intakeUp = false;
-                colorConfirmed = confirmation.update(false, now);
-            } else {
-                colorConfirmed = confirmation.update(detected, now);
-                if (colorConfirmed) intakeUp = true;
-                else if (b && !previousB) intakeUp = !intakeUp;
+                lowerAndWaitForClear(detected, now);
+            } else if (b && !previousB) {
+                // Manual toggles take priority even while the sensor still sees a ball.
+                intakeUp = !intakeUp;
+                if (!intakeUp) lowerAndWaitForClear(detected, now);
+            } else if (colorConfirmed && autoRaiseArmed) {
+                intakeUp = true;
+                autoRaiseArmed = false;
             }
             previousY = y;
             previousB = b;
+        }
+
+        private void lowerAndWaitForClear(boolean detected, double now) {
+            intakeUp = false;
+            autoRaiseArmed = false;
+            clearSince = detected ? Double.NaN : now;
+            colorConfirmed = confirmation.update(false, now);
         }
     }
 
     /** Require uninterrupted detection; every clear reading starts the wait over. */
     static final class ColorConfirmation {
-        private static final double REQUIRED_SECONDS = 0.25;
+        private static final double REQUIRED_SECONDS = 0.35;
         private double detectedSince = Double.NaN;
 
         boolean update(boolean detected, double nowSeconds) {
