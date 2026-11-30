@@ -1,0 +1,40 @@
+--------- beginning of main
+11-28 12:48:18.410  1454  1592 V Robocol : received command: CMD_SET_MATCH_NUMBER(10657) 0
+11-28 12:48:18.411  1454  1592 V Robocol : received command: CMD_INIT_OP_MODE(10658) JackbotsTeleOpv2
+11-28 12:48:18.448  1454  1647 V RobotCore: thread: ...terminating 'OpModeThread'
+11-28 12:48:18.454  1454  1614 I RobotCore: Attempting to switch to OpMode JackbotsTeleOpv2
+11-28 12:48:18.459  1454  1614 I RobotCore: ******************** START - OPMODE JackbotsTeleOpv2 ********************
+11-28 12:48:18.646  1454  1614 D HardwareMap: Clearing which device instances have been retrieved
+11-28 12:48:18.650  1454  1614 D HardwareMap: Clearing which device instances have been retrieved
+11-28 12:48:18.657  1454  1648 V RobotCore: thread: 'OpModeThread' starting...
+11-28 12:48:18.679  1454  1605 V Robocol : sending CMD_NOTIFY_INIT_OP_MODE(7974), attempt: 0
+11-28 12:48:18.690  1454  1648 I I2C     : Automatically initializing I2C device RevColorSensorV3 (USB (embedded); module 2; bus 0; addr7=0x52)
+11-28 12:48:18.691  1454  1648 V BroadcomColorSensorImpl: internalInitialize()...
+11-28 12:48:18.702  1454  1648 V BroadcomColorSensorImpl: state: 07 37 20 1d 42 01 c2 
+11-28 12:48:18.702  1454  1648 V BroadcomColorSensorImpl: setGain(0x01)
+11-28 12:48:18.707  1454  1648 V BroadcomColorSensorImpl: setLEDParameters(0x37)
+11-28 12:48:18.712  1454  1648 V BroadcomColorSensorImpl: setProximityPulseCount(0x20)
+11-28 12:48:18.717  1454  1648 V BroadcomColorSensorImpl: setPSMeasRate(0x1d)
+11-28 12:48:18.722  1454  1648 V BroadcomColorSensorImpl: setLSMeasRate(0x42)
+11-28 12:48:18.731  1454  1648 V BroadcomColorSensorImpl: enable() enabled=0x07...
+11-28 12:48:18.741  1454  1648 V BroadcomColorSensorImpl: ...enable() enabled=0x07
+11-28 12:48:18.747  1454  1648 V BroadcomColorSensorImpl: state: 07 37 20 1d 42 01 c2 
+11-28 12:48:18.747  1454  1648 V BroadcomColorSensorImpl: ...internalInitialize()
+11-28 12:48:18.750  1454  1648 I I2C     : Automatically initializing I2C device GoBildaPinpointDriver (USB (embedded); module 173; bus 0; addr7=0x31)
+11-28 12:48:22.729  1454  1592 V Robocol : received command: CMD_RUN_OP_MODE(10745) JackbotsTeleOpv2
+11-28 12:48:22.760  1454  1605 V Robocol : sending CMD_NOTIFY_RUN_OP_MODE(8777), attempt: 0
+11-28 12:49:20.374  1454  1592 V Robocol : received command: CMD_INIT_OP_MODE(12613) $Stop$Robot$
+11-28 12:49:20.401  1454  1648 E LynxI2cDeviceSynch: placeholder: readTimestamped
+11-28 12:49:20.414  1454  1648 D RobotCore: User runOpModeMethod exited
+11-28 12:49:20.427  1454  1648 V RobotCore: thread: ...terminating 'OpModeThread'
+11-28 12:49:20.432  1454  1614 I RobotCore: Attempting to switch to OpMode $Stop$Robot$
+11-28 12:49:20.435  1454  1614 I RobotCore: ******************** STOP - OPMODE /storage/emulated/0/FIRST/matchlogs/Match-0-JackbotsTeleOpv2.txt ********************
+11-28 12:49:20.443  1454  1614 D HardwareMap: Clearing which device instances have been retrieved
+11-28 12:49:20.443  1454  1652 I RobotCore: saving match logcat to /storage/emulated/0/FIRST/matchlogs/Match-0-JackbotsTeleOpv2.txt
+11-28 12:49:20.443  1454  1652 I RobotCore: logging command line: exec logcat -d -T '11-28 12:48:18.000' -f '/storage/emulated/0/FIRST/matchlogs/Match-0-JackbotsTeleOpv2.txt' -n4 -v threadtime UsbRequestJNI:S UsbRequest:S art:W ThreadPool:W System:W ExtendedExtractor:W OMXClient:W MediaPlayer:W dalvikvm:W  *:V
+11-28 12:49:20.448  1454  1614 D HardwareMap: Clearing which device instances have been retrieved
+11-28 12:49:20.452  1454  1655 V RobotCore: thread: 'OpModeThread' starting...
+11-28 12:49:20.463  1653  1653 I sh      : type=1400 audit(0.0:175): avc: denied { read } for name="/" dev="rootfs" ino=1 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:rootfs:s0 tclass=dir permissive=1
+11-28 12:49:20.463  1653  1653 I sh      : type=1400 audit(0.0:176): avc: denied { open } for path="/" dev="rootfs" ino=1 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:rootfs:s0 tclass=dir permissive=1
+11-28 12:49:20.479  1454  1605 V Robocol : sending CMD_NOTIFY_INIT_OP_MODE(20388), attempt: 0
+11-28 12:49:20.480  1454  1605 V Robocol : sending CMD_NOTIFY_RUN_OP_MODE(20391), attempt: 0

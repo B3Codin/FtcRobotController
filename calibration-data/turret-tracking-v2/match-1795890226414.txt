@@ -1,0 +1,74 @@
+--------- beginning of main
+11-28 13:23:46.142  2694  2840 V Robocol : received command: CMD_SET_MATCH_NUMBER(22584) 0
+11-28 13:23:46.143  2694  2840 V Robocol : received command: CMD_INIT_OP_MODE(22585) JackbotsTeleOpv2
+11-28 13:23:46.174  2694  2934 V RobotCore: thread: ...terminating 'OpModeThread'
+11-28 13:23:46.179  2694  2864 I RobotCore: Attempting to switch to OpMode JackbotsTeleOpv2
+11-28 13:23:46.181  2694  2864 I RobotCore: ******************** START - OPMODE JackbotsTeleOpv2 ********************
+11-28 13:23:46.348  2694  2864 D HardwareMap: Clearing which device instances have been retrieved
+11-28 13:23:46.349  2694  2864 D HardwareMap: Clearing which device instances have been retrieved
+11-28 13:23:46.351  2694  2935 V RobotCore: thread: 'OpModeThread' starting...
+11-28 13:23:46.352  2694  2935 I I2C     : Automatically initializing I2C device RevColorSensorV3 (USB (embedded); module 2; bus 0; addr7=0x52)
+11-28 13:23:46.352  2694  2935 V BroadcomColorSensorImpl: internalInitialize()...
+11-28 13:23:46.358  2694  2848 V Robocol : sending CMD_NOTIFY_INIT_OP_MODE(23693), attempt: 0
+11-28 13:23:46.363  2694  2935 V BroadcomColorSensorImpl: state: 07 37 20 1d 42 01 c2 
+11-28 13:23:46.363  2694  2935 V BroadcomColorSensorImpl: setGain(0x01)
+11-28 13:23:46.368  2694  2935 V BroadcomColorSensorImpl: setLEDParameters(0x37)
+11-28 13:23:46.373  2694  2935 V BroadcomColorSensorImpl: setProximityPulseCount(0x20)
+11-28 13:23:46.377  2694  2935 V BroadcomColorSensorImpl: setPSMeasRate(0x1d)
+11-28 13:23:46.382  2694  2935 V BroadcomColorSensorImpl: setLSMeasRate(0x42)
+11-28 13:23:46.392  2694  2935 V BroadcomColorSensorImpl: enable() enabled=0x07...
+11-28 13:23:46.401  2694  2935 V BroadcomColorSensorImpl: ...enable() enabled=0x07
+11-28 13:23:46.408  2694  2935 V BroadcomColorSensorImpl: state: 07 37 20 1d 42 01 c2 
+11-28 13:23:46.409  2694  2935 V BroadcomColorSensorImpl: ...internalInitialize()
+11-28 13:23:46.410  2694  2935 I I2C     : Automatically initializing I2C device GoBildaPinpointDriver (USB (embedded); module 173; bus 0; addr7=0x31)
+11-28 13:23:48.503  2694  2840 V Robocol : received command: CMD_RUN_OP_MODE(22635) JackbotsTeleOpv2
+11-28 13:23:48.519  2694  2848 V Robocol : sending CMD_NOTIFY_RUN_OP_MODE(24113), attempt: 0
+11-28 13:24:40.621  2694  2844 V RobotCore: nack rec'd mod=173 msg#=70 ref#=0 reason=I2C_TIMEOUT_UNKNOWN_CAUSE:46
+11-28 13:24:40.622  2694  2935 E LynxI2cDeviceSynch: exception thrown during lynx communication
+11-28 13:24:40.632  2694  2935 E LynxI2cDeviceSynch: com.qualcomm.hardware.lynx.LynxNackException: ((embedded) #173) LynxI2cReadStatusQueryCommand: nack received: I2C_TIMEOUT_UNKNOWN_CAUSE:46
+11-28 13:24:40.636  2694  2935 E LynxI2cDeviceSynch: 	at com.qualcomm.hardware.lynx.commands.LynxRespondable.responseOrThrow(LynxRespondable.java:324)
+11-28 13:24:40.639  2694  2935 E LynxI2cDeviceSynch: 	at com.qualcomm.hardware.lynx.commands.LynxRespondable.sendReceive(LynxRespondable.java:263)
+11-28 13:24:40.643  2694  2935 E LynxI2cDeviceSynch: 	at com.qualcomm.hardware.lynx.LynxI2cDeviceSynch.pollForReadResult(LynxI2cDeviceSynch.java:613)
+11-28 13:24:40.646  2694  2935 E LynxI2cDeviceSynch: 	at com.qualcomm.hardware.lynx.LynxI2cDeviceSynchV2$2.get(LynxI2cDeviceSynchV2.java:73)
+11-28 13:24:40.648  2694  2935 E LynxI2cDeviceSynch: 	at com.qualcomm.hardware.lynx.LynxI2cDeviceSynchV2$2.get(LynxI2cDeviceSynchV2.java:67)
+11-28 13:24:40.651  2694  2935 E LynxI2cDeviceSynch: 	at com.qualcomm.hardware.lynx.LynxModule.acquireI2cLockWhile(LynxModule.java:1989)
+11-28 13:24:40.653  2694  2935 E LynxI2cDeviceSynch: 	at com.qualcomm.hardware.lynx.LynxI2cDeviceSynch.acquireI2cLockWhile(LynxI2cDeviceSynch.java:550)
+11-28 13:24:40.655  2694  2935 E LynxI2cDeviceSynch: 	at com.qualcomm.hardware.lynx.LynxI2cDeviceSynchV2.readTimeStamped(LynxI2cDeviceSynchV2.java:66)
+11-28 13:24:40.657  2694  2935 E LynxI2cDeviceSynch: 	at com.qualcomm.hardware.lynx.LynxI2cDeviceSynch.read(LynxI2cDeviceSynch.java:228)
+11-28 13:24:40.658  2694  2935 E LynxI2cDeviceSynch: 	at com.qualcomm.hardware.gobilda.GoBildaPinpointDriver.fixedBulkRead(GoBildaPinpointDriver.java:605)
+11-28 13:24:40.659  2694  2935 E LynxI2cDeviceSynch: 	at com.qualcomm.hardware.gobilda.GoBildaPinpointDriver.update(GoBildaPinpointDriver.java:675)
+11-28 13:24:40.659  2694  2935 E LynxI2cDeviceSynch: 	at org.firstinspires.ftc.teamcode.JackbotsTeleOpv2.sampleSensors(JackbotsTeleOpv2.java:443)
+11-28 13:24:40.660  2694  2935 E LynxI2cDeviceSynch: 	at org.firstinspires.ftc.teamcode.JackbotsTeleOpv2.runOpMode(JackbotsTeleOpv2.java:256)
+11-28 13:24:40.661  2694  2935 E LynxI2cDeviceSynch: 	at com.qualcomm.robotcore.eventloop.opmode.LinearOpMode.internalRunOpMode(LinearOpMode.java:199)
+11-28 13:24:40.663  2694  2935 E LynxI2cDeviceSynch: 	at com.qualcomm.robotcore.eventloop.opmode.OpModeInternal.lambda$internalInit$1$com-qualcomm-robotcore-eventloop-opmode-OpModeInternal(OpModeInternal.java:186)
+11-28 13:24:40.663  2694  2935 E LynxI2cDeviceSynch: 	at com.qualcomm.robotcore.eventloop.opmode.OpModeInternal$$ExternalSyntheticLambda0.run(D8$$SyntheticClass:0)
+11-28 13:24:40.663  2694  2935 E LynxI2cDeviceSynch: 	at com.qualcomm.robotcore.util.ThreadPool.logThreadLifeCycle(ThreadPool.java:737)
+11-28 13:24:40.664  2694  2935 E LynxI2cDeviceSynch: 	at com.qualcomm.robotcore.eventloop.opmode.OpModeInternal.lambda$internalInit$2$com-qualcomm-robotcore-eventloop-opmode-OpModeInternal(OpModeInternal.java:184)
+11-28 13:24:40.665  2694  2935 E LynxI2cDeviceSynch: 	at com.qualcomm.robotcore.eventloop.opmode.OpModeInternal$$ExternalSyntheticLambda1.run(D8$$SyntheticClass:0)
+11-28 13:24:40.666  2694  2935 E LynxI2cDeviceSynch: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1133)
+11-28 13:24:40.666  2694  2935 E LynxI2cDeviceSynch: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:607)
+11-28 13:24:40.667  2694  2935 E LynxI2cDeviceSynch: 	at com.qualcomm.robotcore.util.ThreadPool$ThreadFactoryImpl$1.run(ThreadPool.java:793)
+11-28 13:24:40.667  2694  2935 E LynxI2cDeviceSynch: 	at java.lang.Thread.run(Thread.java:761)
+11-28 13:24:40.668  2694  2935 E LynxI2cDeviceSynch: placeholder: readStatusQuery
+11-28 13:24:40.671  2694  2864 D RobotCore: system telemetry: key=$System$Warning$ msg="Error communicating with I2C device(s) 'odo'. Check your wiring and configuration."
+11-28 13:24:40.743  2694  2864 D RobotCore: system telemetry: key=$System$None$ msg=""
+11-28 13:24:40.762  2694  2851 V SoundInfo: construct(0x0bf5f870)
+11-28 13:24:40.815  2694  2850 I MediaCodec: callingProcessName:com.qualcomm.ftcrobotcontroller
+11-28 13:24:40.818  2694  2945 I ACodec  : onAllocateComponent:6752 mSoftCodecPref:0 componentName:
+11-28 13:24:40.819  2694  2945 I ACodec  : onAllocateComponent:6783 mSoftCodecPref:0 componentName:OMX.google.raw.decoder
+11-28 13:24:40.864  2694  2725 D SoundPlayer: onLoadComplete(samp=3|ms=2509, samp=3)=0
+11-28 13:24:40.867  2694  2851 W AudioTrack: AUDIO_OUTPUT_FLAG_FAST denied by client; transfer 4, track 48000 Hz, output 44100 Hz
+11-28 13:24:40.872  2694  2851 D SoundPlayer: playing volume=0.000000 samp=3|ms=2509
+11-28 13:24:40.879  2694  2848 V Robocol : sending CMD_PLAY_SOUND(34707), attempt: 0
+11-28 13:24:56.864  2694  2840 V Robocol : received command: CMD_INIT_OP_MODE(25070) $Stop$Robot$
+11-28 13:24:56.898  2694  2935 D RobotCore: User runOpModeMethod exited
+11-28 13:24:56.907  2694  2935 V RobotCore: thread: ...terminating 'OpModeThread'
+11-28 13:24:56.913  2694  2864 I RobotCore: Attempting to switch to OpMode $Stop$Robot$
+11-28 13:24:56.915  2694  2864 I RobotCore: ******************** STOP - OPMODE /storage/emulated/0/FIRST/matchlogs/Match-0-JackbotsTeleOpv2.txt ********************
+11-28 13:24:56.922  2694  2952 I RobotCore: saving match logcat to /storage/emulated/0/FIRST/matchlogs/Match-0-JackbotsTeleOpv2.txt
+11-28 13:24:56.922  2694  2952 I RobotCore: logging command line: exec logcat -d -T '11-28 13:23:46.000' -f '/storage/emulated/0/FIRST/matchlogs/Match-0-JackbotsTeleOpv2.txt' -n4 -v threadtime UsbRequestJNI:S UsbRequest:S art:W ThreadPool:W System:W ExtendedExtractor:W OMXClient:W MediaPlayer:W dalvikvm:W  *:V
+11-28 13:24:56.924  2694  2864 D HardwareMap: Clearing which device instances have been retrieved
+11-28 13:24:56.924  2694  2864 D HardwareMap: Clearing which device instances have been retrieved
+11-28 13:24:56.927  2694  2955 V RobotCore: thread: 'OpModeThread' starting...
+11-28 13:24:56.959  2694  2848 V Robocol : sending CMD_NOTIFY_INIT_OP_MODE(38033), attempt: 0
+11-28 13:24:56.960  2694  2848 V Robocol : sending CMD_NOTIFY_RUN_OP_MODE(38035), attempt: 0

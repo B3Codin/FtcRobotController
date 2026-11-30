@@ -1,0 +1,53 @@
+--------- beginning of main
+11-28 13:05:50.526  2111  2245 V Robocol : received command: CMD_SET_MATCH_NUMBER(10351) 0
+11-28 13:05:50.529  2111  2245 V Robocol : received command: CMD_INIT_OP_MODE(10352) JackbotsTeleOpv2
+11-28 13:05:50.570  2111  2295 V RobotCore: thread: ...terminating 'OpModeThread'
+11-28 13:05:50.577  2111  2269 I RobotCore: Attempting to switch to OpMode JackbotsTeleOpv2
+11-28 13:05:50.585  2111  2269 I RobotCore: ******************** START - OPMODE JackbotsTeleOpv2 ********************
+11-28 13:05:50.772  2111  2269 D HardwareMap: Clearing which device instances have been retrieved
+11-28 13:05:50.772  2111  2269 D HardwareMap: Clearing which device instances have been retrieved
+11-28 13:05:50.775  2111  2296 V RobotCore: thread: 'OpModeThread' starting...
+11-28 13:05:50.796  2111  2248 V Robocol : sending CMD_NOTIFY_INIT_OP_MODE(3721), attempt: 0
+11-28 13:05:50.806  2111  2296 I I2C     : Automatically initializing I2C device RevColorSensorV3 (USB (embedded); module 2; bus 0; addr7=0x52)
+11-28 13:05:50.806  2111  2296 V BroadcomColorSensorImpl: internalInitialize()...
+11-28 13:05:50.820  2111  2296 V BroadcomColorSensorImpl: state: 07 37 20 1d 42 01 c2 
+11-28 13:05:50.820  2111  2296 V BroadcomColorSensorImpl: setGain(0x01)
+11-28 13:05:50.826  2111  2296 V BroadcomColorSensorImpl: setLEDParameters(0x37)
+11-28 13:05:50.833  2111  2296 V BroadcomColorSensorImpl: setProximityPulseCount(0x20)
+11-28 13:05:50.838  2111  2296 V BroadcomColorSensorImpl: setPSMeasRate(0x1d)
+11-28 13:05:50.846  2111  2296 V BroadcomColorSensorImpl: setLSMeasRate(0x42)
+11-28 13:05:50.856  2111  2296 V BroadcomColorSensorImpl: enable() enabled=0x07...
+11-28 13:05:50.868  2111  2296 V BroadcomColorSensorImpl: ...enable() enabled=0x07
+11-28 13:05:50.875  2111  2296 V BroadcomColorSensorImpl: state: 07 37 20 1d 42 01 c2 
+11-28 13:05:50.875  2111  2296 V BroadcomColorSensorImpl: ...internalInitialize()
+11-28 13:05:50.879  2111  2296 I I2C     : Automatically initializing I2C device GoBildaPinpointDriver (USB (embedded); module 173; bus 0; addr7=0x31)
+11-28 13:05:53.966  2111  2245 V Robocol : received command: CMD_RUN_OP_MODE(10422) JackbotsTeleOpv2
+11-28 13:05:53.996  2111  2248 V Robocol : sending CMD_NOTIFY_RUN_OP_MODE(4335), attempt: 0
+11-28 13:06:12.887  2111  2245 V Robocol : received command: CMD_INIT_OP_MODE(11175) $Stop$Robot$
+11-28 13:06:12.908  2111  2296 E LynxI2cDeviceSynch: placeholder: readStatusQuery
+11-28 13:06:12.929  2111  2296 V RobotCore: thread: ...terminating 'OpModeThread'
+11-28 13:06:12.936  2111  2269 E OpModeManager: User code threw an uncaught exception
+11-28 13:06:12.941  2111  2269 E OpModeManager: java.lang.IllegalStateException: Turret encoder read failed; stopping OpMode.
+11-28 13:06:12.945  2111  2269 E OpModeManager: 	at org.firstinspires.ftc.teamcode.JackbotsTeleOpv2.sampleSensors(JackbotsTeleOpv2.java:458)
+11-28 13:06:12.948  2111  2269 E OpModeManager: 	at org.firstinspires.ftc.teamcode.JackbotsTeleOpv2.runOpMode(JackbotsTeleOpv2.java:257)
+11-28 13:06:12.951  2111  2269 E OpModeManager: 	at com.qualcomm.robotcore.eventloop.opmode.LinearOpMode.internalRunOpMode(LinearOpMode.java:199)
+11-28 13:06:12.959  2111  2269 E OpModeManager: 	at com.qualcomm.robotcore.eventloop.opmode.OpModeInternal.lambda$internalInit$1$com-qualcomm-robotcore-eventloop-opmode-OpModeInternal(OpModeInternal.java:186)
+11-28 13:06:12.963  2111  2269 E OpModeManager: 	at com.qualcomm.robotcore.eventloop.opmode.OpModeInternal$$ExternalSyntheticLambda0.run(D8$$SyntheticClass:0)
+11-28 13:06:12.966  2111  2269 E OpModeManager: 	at com.qualcomm.robotcore.util.ThreadPool.logThreadLifeCycle(ThreadPool.java:737)
+11-28 13:06:12.970  2111  2269 E OpModeManager: 	at com.qualcomm.robotcore.eventloop.opmode.OpModeInternal.lambda$internalInit$2$com-qualcomm-robotcore-eventloop-opmode-OpModeInternal(OpModeInternal.java:184)
+11-28 13:06:12.972  2111  2269 E OpModeManager: 	at com.qualcomm.robotcore.eventloop.opmode.OpModeInternal$$ExternalSyntheticLambda1.run(D8$$SyntheticClass:0)
+11-28 13:06:12.973  2111  2269 E OpModeManager: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1133)
+11-28 13:06:12.975  2111  2269 E OpModeManager: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:607)
+11-28 13:06:12.976  2111  2269 E OpModeManager: 	at com.qualcomm.robotcore.util.ThreadPool$ThreadFactoryImpl$1.run(ThreadPool.java:793)
+11-28 13:06:12.977  2111  2269 E OpModeManager: 	at java.lang.Thread.run(Thread.java:761)
+11-28 13:06:12.978  2111  2269 I RobotCore: Attempting to switch to OpMode $Stop$Robot$
+11-28 13:06:12.979  2111  2269 I RobotCore: ******************** STOP - OPMODE /storage/emulated/0/FIRST/matchlogs/Match-0-JackbotsTeleOpv2.txt ********************
+11-28 13:06:12.985  2111  2300 I RobotCore: saving match logcat to /storage/emulated/0/FIRST/matchlogs/Match-0-JackbotsTeleOpv2.txt
+11-28 13:06:12.985  2111  2300 I RobotCore: logging command line: exec logcat -d -T '11-28 13:5:50.000' -f '/storage/emulated/0/FIRST/matchlogs/Match-0-JackbotsTeleOpv2.txt' -n4 -v threadtime UsbRequestJNI:S UsbRequest:S art:W ThreadPool:W System:W ExtendedExtractor:W OMXClient:W MediaPlayer:W dalvikvm:W  *:V
+11-28 13:06:12.986  2111  2269 D HardwareMap: Clearing which device instances have been retrieved
+11-28 13:06:12.987  2111  2269 D HardwareMap: Clearing which device instances have been retrieved
+11-28 13:06:12.989  2111  2303 V RobotCore: thread: 'OpModeThread' starting...
+11-28 13:06:12.996  2111  2248 V Robocol : sending CMD_SHOW_STACKTRACE(8262), attempt: 0
+11-28 13:06:12.997  2111  2248 V Robocol : sending CMD_NOTIFY_INIT_OP_MODE(8267), attempt: 0
+11-28 13:06:12.993  2301  2301 I sh      : type=1400 audit(0.0:276): avc: denied { read } for name="/" dev="rootfs" ino=1 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:rootfs:s0 tclass=dir permissive=1
+11-28 13:06:12.996  2301  2301 I sh      : type=1400 audit(0.0:277): avc: denied { open } for path="/" dev="rootfs" ino=1 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:rootfs:s0 tclass=dir permissive=1
