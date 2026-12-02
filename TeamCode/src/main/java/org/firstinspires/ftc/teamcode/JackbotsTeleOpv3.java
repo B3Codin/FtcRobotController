@@ -44,6 +44,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
     // Same Expansion Hub port and gearing as TurretAimTest. Do not reset the
     // shared motor channel: read its encoder directly and capture a software reference at START.
     private static final int TURRET_ENCODER_PORT = 0;
+    static final double TURRET_LIMIT_DEGREES = 190.0;
 
     // Live in Panels under JackbotsTeleOpv3. Error is degrees, time is seconds.
     // F is friction feedforward in the direction of error; speeds are servo power (0..1).
@@ -59,10 +60,10 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
     public static volatile double TURRET_TOLERANCE_DEGREES = 2.0;
 
     private static TurretAimController.Settings turretSettings() {
-        // PIDF covers the entire +/-180 degree travel range (up to 360 degrees of error).
+        // PIDF covers the entire +/-190 degree travel range (up to 380 degrees of error).
         double maxSpeed = TURRET_MAX_SPEED;
         return new TurretAimController.Settings(TURRET_P, TURRET_I, TURRET_D, TURRET_F,
-                TURRET_MIN_SPEED, maxSpeed, 0.2, maxSpeed, 360.0, TURRET_TOLERANCE_DEGREES);
+                TURRET_MIN_SPEED, maxSpeed, 0.2, maxSpeed, 2 * TURRET_LIMIT_DEGREES, TURRET_TOLERANCE_DEGREES);
     }
 
     // Arena origin is the inside bottom-left corner: +X initially forward/up, +Y left.
@@ -799,7 +800,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         }
 
         double angleDegrees() {
-            // Do not wrap this angle: it also enforces the physical +/-180 degree limits.
+            // Do not wrap this angle: it also enforces the physical +/-190 degree limits.
             return referenceAngleDegrees + signedTicks / TICKS_PER_DEGREE;
         }
 
@@ -915,7 +916,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                     progressTime = now;
                 }
                 // Stop immediately at the rear seam. Once the goal is clearly on the other
-                // side for a short interval, return THROUGH THE FRONT within +/-180 degrees.
+                // side for a short interval, return THROUGH THE FRONT within the travel limits.
                 // Requiring error <=180 to resume would strand the stationary turret forever.
                 boolean longSweep = Math.abs(target - angle) > TurretAimController.LIMIT_DEGREES;
                 if (rearTravelPaused) {
@@ -1042,7 +1043,8 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
             }
             if (!Double.isFinite(requested)) return fail("Nonfinite turret PIDF output; check gains");
             requested = clip(requested, settings.maxPower);
-            if ((angle >= 180 && requested > 0) || (angle <= -180 && requested < 0)) {
+            if ((angle >= TURRET_LIMIT_DEGREES && requested > 0)
+                    || (angle <= -TURRET_LIMIT_DEGREES && requested < 0)) {
                 phase = "TRAVEL_LIMIT";
                 boostUntil = Double.NEGATIVE_INFINITY;
                 return stop();

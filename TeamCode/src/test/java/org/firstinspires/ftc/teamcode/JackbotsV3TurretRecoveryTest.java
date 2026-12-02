@@ -158,7 +158,7 @@ public final class JackbotsV3TurretRecoveryTest {
                 expect(Math.abs(power) <= SETTINGS.maxPower, "Return respects configured power cap");
                 angle += power * 180 * 0.02;
                 crossedFront |= angle * sign <= 0;
-                expect(Math.abs(angle) <= 180, "Return stays within physical travel");
+                expect(Math.abs(angle) <= 190, "Return stays within physical travel");
             }
             expect(crossedFront && Math.abs(angle + sign * 158) <= 2.75,
                     "Turret reaches opposite-side target through the front");
@@ -198,12 +198,30 @@ public final class JackbotsV3TurretRecoveryTest {
             expect(r.track(0, sign * 30) == 0, "Direction fault cannot auto-retry");
 
             r = new Rig();
-            expect(r.step(sign * 181, 0, READY, false, sign < 0, sign > 0) == 0, "Outward travel blocked");
-            expect(r.step(sign * 181, 0, READY, false, sign > 0, sign < 0) * sign < 0, "Inward manual recovery allowed");
+            expect(r.step(sign * 191, 0, READY, false, sign < 0, sign > 0) == 0, "Outward travel blocked");
+            expect(r.step(sign * 191, 0, READY, false, sign > 0, sign < 0) * sign < 0, "Inward manual recovery allowed");
+        }
+    }
+
+    private static void travelLimits() {
+        for (int sign : new int[] {-1, 1}) {
+            for (double magnitude : new double[] {180, 185, 189.9, 190, 191}) {
+                JackbotsTeleOpv3.SmoothTurretController controller = new JackbotsTeleOpv3.SmoothTurretController();
+                double angle = sign * magnitude;
+                long ticks = Math.round(angle * TICKS_PER_DEGREE);
+                double outward = controller.update(angle, ticks, 0, sign > 0, sign < 0,
+                        SETTINGS, false, READY, 0);
+                expect(magnitude < 190 ? outward * sign > 0 : outward == 0,
+                        "Outward motion is allowed below 190 degrees and blocked at/beyond it: " + angle);
+                double inward = controller.update(angle, ticks, 0.02, sign < 0, sign > 0,
+                        SETTINGS, false, READY, 0);
+                expect(inward * sign < 0, "Inward recovery is allowed at " + angle + " degrees");
+            }
         }
     }
 
     public static void main(String[] args) {
+        if (args.length == 0 || args[0].equals("limits")) travelLimits();
         if (args.length == 0 || args[0].equals("zero")) startupAndZeroing();
         if (args.length == 0 || args[0].equals("odometry")) odometryRecovery();
         if (args.length == 0 || args[0].equals("rear")) rearRecovery();
