@@ -36,6 +36,10 @@ public class AutoV1 extends LinearOpMode {
     public static volatile double BLOCKER_TIME_SECONDS = 0.5;
     public static volatile double FLY_FRONT_TARGET_RPM = -965;
     public static volatile double FLY_BACK_TARGET_RPM = -1875;
+    // Both encoder speeds must stay within these RPM tolerances before opening.
+    public static volatile double FLY_FRONT_READY_TOLERANCE_RPM = 75;
+    public static volatile double FLY_BACK_READY_TOLERANCE_RPM = 100;
+    public static volatile double FLYWHEEL_READY_HOLD_SECONDS = 0.25;
 
     private static final double MM_PER_INCH = 25.4;
     private static final double BLOCK_CLOSED_POSITION = 0.1;
@@ -55,6 +59,8 @@ public class AutoV1 extends LinearOpMode {
     private LynxModule turretEncoderHub;
     private int turretZeroTicks;
     private double shotTargetDegrees;
+    // Compare against the exact RPMs commanded at START, even if Panels changes later.
+    private double commandedFrontRpm, commandedBackRpm;
     private final ElapsedTime clock = new ElapsedTime();
     private final JackbotsTeleOpv3.SmoothTurretController turretController =
             new JackbotsTeleOpv3.SmoothTurretController();
@@ -72,11 +78,12 @@ public class AutoV1 extends LinearOpMode {
         return sequential(follow(follower, leave()), shoot());
     }
 
-    /** Aim once, then feed for a timed blocker opening. No blocking sleeps. */
+    /** Aim once, wait for both flywheels, then feed for a timed blocker opening. */
     public Command shoot() {
         ElapsedTime aimTimer = new ElapsedTime();
         ElapsedTime blockerTimer = new ElapsedTime();
         double[] duration = new double[2];
+        FlywheelReadiness readiness = new FlywheelReadiness();
 
         Command aim = Command.build()
                 .setStart(() -> {
@@ -90,6 +97,18 @@ public class AutoV1 extends LinearOpMode {
                 .setDone(() -> aimTimer.seconds() >= duration[0])
                 .setEnd(condition -> setTurretPower(0.0));
 
+        Command waitForFlywheels = Command.build()
+                .setStart(() -> {
+                    stopFeeding();
+                    readiness.reset();
+                })
+                .setDone(() -> readiness.update(clock.seconds(),
+                        flyFront.getVelocity() * 60.0 / flyFront.getMotorType().getTicksPerRev(),
+                        flyBack.getVelocity() * 60.0 / flyBack.getMotorType().getTicksPerRev(),
+                        commandedFrontRpm, commandedBackRpm,
+                        FLY_FRONT_READY_TOLERANCE_RPM, FLY_BACK_READY_TOLERANCE_RPM,
+                        FLYWHEEL_READY_HOLD_SECONDS));
+
         Command feed = Command.build()
                 .setStart(() -> {
                     setIntakePower(INTAKE_POWER);
@@ -99,7 +118,7 @@ public class AutoV1 extends LinearOpMode {
                 .setDone(() -> blockerTimer.seconds() >= duration[1])
                 .setEnd(condition -> stopFeeding());
 
-        return sequential(aim, feed);
+        return sequential(aim, waitForFlywheels, feed);
     }
 
     @Override
@@ -127,8 +146,10 @@ public class AutoV1 extends LinearOpMode {
             // Point the turret straight ahead before START, as in JackbotsTeleOpv3.
             clearBulkCaches();
             turretZeroTicks = readTurretTicks();
-            flyFront.setVelocity(FLY_FRONT_TARGET_RPM * flyFront.getMotorType().getTicksPerRev() / 60.0);
-            flyBack.setVelocity(FLY_BACK_TARGET_RPM * flyBack.getMotorType().getTicksPerRev() / 60.0);
+            commandedFrontRpm = FLY_FRONT_TARGET_RPM;
+            commandedBackRpm = FLY_BACK_TARGET_RPM;
+            flyFront.setVelocity(commandedFrontRpm * flyFront.getMotorType().getTicksPerRev() / 60.0);
+            flyBack.setVelocity(commandedBackRpm * flyBack.getMotorType().getTicksPerRev() / 60.0);
             schedule(autoRoutine());
 
             while (opModeIsActive()) {
@@ -283,6 +304,35 @@ public class AutoV1 extends LinearOpMode {
         stopFeeding();
         if (flyFront != null) flyFront.setPower(0.0);
         if (flyBack != null) flyBack.setPower(0.0);
+    }
+
+    /** Require simultaneous, sustained encoder readiness; a bad sample restarts the hold. */
+    static final class FlywheelReadiness {
+        private double readySince = Double.NaN;
+
+        void reset() {
+            readySince = Double.NaN;
+        }
+
+        boolean update(double now, double frontRpm, double backRpm,
+                       double frontTargetRpm, double backTargetRpm,
+                       double frontToleranceRpm, double backToleranceRpm, double holdSeconds) {
+            if (!Double.isFinite(now) || !Double.isFinite(holdSeconds) || holdSeconds < 0.0
+                    || !atTarget(frontRpm, frontTargetRpm, frontToleranceRpm)
+                    || !atTarget(backRpm, backTargetRpm, backToleranceRpm)) {
+                reset();
+                return false;
+            }
+            if (Double.isNaN(readySince) || now < readySince) readySince = now;
+            return now - readySince >= holdSeconds;
+        }
+
+        private static boolean atTarget(double rpm, double targetRpm, double toleranceRpm) {
+            return Double.isFinite(rpm) && Double.isFinite(targetRpm) && targetRpm != 0.0
+                    && Double.isFinite(toleranceRpm) && toleranceRpm >= 0.0
+                    && Math.signum(rpm) == Math.signum(targetRpm)
+                    && Math.abs(rpm - targetRpm) <= toleranceRpm;
+        }
     }
 
     private static double checkedDuration(double seconds) {
