@@ -5,17 +5,17 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.Servo;
 
 /** Manually finds the open and closed positions for the shooting blocker. */
-@TeleOp(name = "blockTest", group = "Servo")
-public class blockTest extends LinearOpMode {
+@TeleOp(name = "servoTest", group = "Servo")
+public class servoTest extends LinearOpMode {
     private static final double[] STEP_SIZES = {0.001, 0.01, 0.1};
 
     @Override
     public void runOpMode() {
-        Servo blockServo = hardwareMap.get(Servo.class, "blockServo");
+        Servo servo = hardwareMap.get(Servo.class, "flowerServo");
         // This is the last commanded position, not a physical position measurement.
         // If no command is available, use 0.5 as the adjustment starting point.
         // Do not move the servo until the driver presses D-pad up/down.
-        double position = blockServo.getPosition();
+        double position = servo.getPosition();
         if (Double.isNaN(position) || Double.isInfinite(position)) {
             position = 0.5;
         }
@@ -51,7 +51,7 @@ public class blockTest extends LinearOpMode {
                 double next = position + (up ? step : -step);
                 position = Math.max(0.0, Math.min(1.0,
                         Math.round(next * 1000.0) / 1000.0));
-                blockServo.setPosition(position);
+                servo.setPosition(position);
             }
 
             showTelemetry(position, step);
