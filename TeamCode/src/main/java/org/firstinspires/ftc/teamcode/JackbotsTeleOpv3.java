@@ -100,6 +100,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
     private static final double HEADING_OFFSET_DEGREES = 0.0;
     // Matches the tested direction in RollerTest; the right motor is reversed.
     private static final double INTAKE_ROLLER_POWER = -1.0;
+    private static final double OUTTAKE_ROLLER_POWER = 0.5;
     // Triggers act as buttons for manual turret control.
     private static final double TURRET_TRIGGER_THRESHOLD = 0.10;
     // ColorSenseTest calibration, applied to every hue.
@@ -205,7 +206,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
             telemetry.addData("Left turret connection", leftTurretServo.getConnectionInfo());
             telemetry.addData("Right turret connection", rightTurretServo.getConnectionInfo());
             telemetry.addLine("X: toggle flywheels on/off | B: toggle intake up/down | Hold Y: open blocker");
-            telemetry.addLine("Intake starts DOWN; rollers stay at full power when running.");
+            telemetry.addLine("Intake starts DOWN; intake uses full power, outtake uses half power.");
             telemetry.addLine(ColorConfirmation.REQUIRED_SECONDS + " seconds of color raises intake and turns RGBs green.");
             telemetry.addLine("Color lost: lower intake | B: manual intake toggle | Y: blocker only.");
             telemetry.addLine("LB/RB run rollers with the intake UP or DOWN. Held RB overrides intake.");
@@ -1128,7 +1129,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         double update(boolean toggle, boolean outtake) {
             if (toggle && !previousToggle) intakeEnabled = !intakeEnabled;
             previousToggle = toggle;
-            if (outtake) return -INTAKE_ROLLER_POWER;
+            if (outtake) return OUTTAKE_ROLLER_POWER;
             if (!intakeEnabled) return 0.0;
             return INTAKE_ROLLER_POWER;
         }
