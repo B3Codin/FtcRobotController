@@ -1,5 +1,9 @@
 package org.firstinspires.ftc.teamcode;
 
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
+
 /** Midfield goal selection uses arena X and keeps aiming geometry/reference intact. */
 public final class JackbotsV3GoalSelectionTest {
     private static int checks;
@@ -41,17 +45,24 @@ public final class JackbotsV3GoalSelectionTest {
         expect(Double.isNaN(target(2289, -1500, 0).idealTheta), "Coincident back-goal pivot has no aim bearing");
     }
 
-    private static void localResets() {
-        JackbotsTeleOpv3.FieldCoordinates frame = new JackbotsTeleOpv3.FieldCoordinates();
-        JackbotsTeleOpv3.TurretTarget before = target(frame.x(2200), frame.y(-500), 37);
-        frame.resetLocalXY(2200, -500);
-        JackbotsTeleOpv3.TurretTarget after = target(frame.x(0), frame.y(0), 37);
-        expect(after.goal == before.goal && after.goal.xMm == 2241, "Local reset past midfield keeps the back goal");
-        near(after.idealTheta, before.idealTheta, 1e-9, "Local reset preserves aim angle");
-        expect(target(frame.x(-400), frame.y(0), 37).goal.xMm == 1433, "Crossing back selects front in arena coordinates");
-        frame.resetLocalXY(-400, 0);
-        expect(target(frame.x(0), frame.y(0), 37).goal.xMm == 1433, "Repeated local resets preserve front selection");
-        expect(target(frame.x(30), frame.y(0), 37).goal.xMm == 2241, "Crossing again after resets selects back");
+    private static void headingResets() {
+        for (double x : new double[] {198, 1829, 2200}) {
+            for (double heading : new double[] {-179, -37, 0, 90, 179}) {
+                Pose2D original = new Pose2D(DistanceUnit.METER, x / 1000, -0.5,
+                        AngleUnit.DEGREES, heading);
+                Pose2D reset = JackbotsTeleOpv3.withZeroHeading(original);
+                near(reset.getX(DistanceUnit.MM), x, 1e-9, "Heading reset preserves X");
+                near(reset.getY(DistanceUnit.MM), -500, 1e-9, "Heading reset preserves Y");
+                near(reset.getHeading(AngleUnit.DEGREES), 0, 0, "Heading reset sets zero degrees");
+                JackbotsTeleOpv3.TurretTarget after = target(reset.getX(DistanceUnit.MM),
+                        reset.getY(DistanceUnit.MM), reset.getHeading(AngleUnit.DEGREES));
+                expect(after.goal == target(x, -500, heading).goal, "Heading reset preserves selected field goal");
+                near(after.idealTheta, target(x, -500, 0).idealTheta, 1e-9, "Aim uses the reset heading");
+                Pose2D repeated = JackbotsTeleOpv3.withZeroHeading(reset);
+                near(repeated.getX(DistanceUnit.MM), x, 1e-9, "Repeated reset preserves X");
+                near(repeated.getY(DistanceUnit.MM), -500, 1e-9, "Repeated reset preserves Y");
+            }
+        }
     }
 
     private static void controllerFollowsBothGoals() {
@@ -60,16 +71,15 @@ public final class JackbotsV3GoalSelectionTest {
                 JackbotsTeleOpv3.SmoothTurretController.DEFAULT_P, 0,
                 JackbotsTeleOpv3.SmoothTurretController.DEFAULT_D, 0.08, 0,
                 JackbotsTeleOpv3.SmoothTurretController.DEFAULT_MAX_POWER, 0.2, 1, 360, 2);
-        double reference = target(1800, -1000, 0).idealTheta;
-        double angle = reference;
+        double angle = 0;
         double ticksPerDegree = 8192.0 * 3.75 / 360;
-        turret.onStart(12345, true, reference, false);
+        turret.onStart(12345, 0, false, false);
         for (int i = 0; i < 1000; i++) {
             // Cross to the back half, then return to the front without toggling or re-zeroing.
             double desired = target(i < 50 || i >= 500 ? 1800 : 1850, -1000, 0).idealTheta;
-            int ticks = 12345 + (int) Math.round((angle - reference) * ticksPerDegree);
+            int ticks = 12345 + (int) Math.round(angle * ticksPerDegree);
             double power = turret.update(ticks, i * 0.02, JackbotsTeleOpv3.OdometryHealth.READY,
-                    desired, false, false, false, settings);
+                    desired, false, false, false, false, settings);
             expect(!turret.state().contains("FAULT"), "Goal changes keep tracking healthy: " + turret.state());
             near(turret.angleDegrees(), angle, 0.006, "Goal change cannot recapture the encoder reference");
             angle += power * 180 * 0.02;
@@ -79,7 +89,7 @@ public final class JackbotsV3GoalSelectionTest {
 
     public static void main(String[] args) {
         selectionAndGeometry();
-        localResets();
+        headingResets();
         controllerFollowsBothGoals();
         System.out.println("Passed " + checks + " v3 goal selection checks.");
     }

@@ -20,19 +20,17 @@ public final class JackbotsV3TurretRecoveryTest {
 
     private static final class Rig {
         final JackbotsTeleOpv3.TurretTracking turret = new JackbotsTeleOpv3.TurretTracking();
-        final double reference;
-        double now;
+        double now = -0.02;
 
-        Rig(double reference) {
-            this.reference = reference;
-            turret.onStart(12345, true, reference, false);
+        Rig() {
+            turret.onStart(12345, 0, false, false);
         }
 
         double step(double angle, double target, JackbotsTeleOpv3.OdometryHealth health,
                     boolean toggle, boolean left, boolean right) {
             now += 0.02;
-            int ticks = 12345 + (int) Math.round((angle - reference) * TICKS_PER_DEGREE);
-            return turret.update(ticks, now, health, target, toggle, left, right, SETTINGS);
+            int ticks = 12345 + (int) Math.round(angle * TICKS_PER_DEGREE);
+            return turret.update(ticks, now, health, target, toggle, false, left, right, SETTINGS);
         }
 
         double track(double angle, double target) {
@@ -44,10 +42,52 @@ public final class JackbotsV3TurretRecoveryTest {
         }
     }
 
+    private static void startupAndZeroing() {
+        JackbotsTeleOpv3.TurretTracking turret = new JackbotsTeleOpv3.TurretTracking();
+        turret.onStart(12345, 0, true, true);
+        expect(turret.angleDegrees() == 0, "START captures zero rather than the goal bearing");
+        expect(turret.update(12345, 0.02, READY, 45, true, true, false, false, SETTINGS) > 0,
+                "Buttons held through START do not toggle or re-zero; auto aims from zero");
+        int movedTicks = 12345 + (int) Math.round(10 * TICKS_PER_DEGREE);
+        turret.update(movedTicks, 0.04, READY, 45, true, true, false, false, SETTINGS);
+        expect(Math.abs(turret.angleDegrees() - 10) < 0.01, "Held zero does not recapture the reference");
+        turret.onStart(movedTicks, 0.04, false, false);
+        expect(Math.abs(turret.angleDegrees() - 10) < 0.01, "Repeated START cannot change the reference");
+
+        turret.update(movedTicks, 0.06, READY, 45, false, false, false, false, SETTINGS);
+        expect(turret.update(movedTicks, 0.08, READY, 45, false, true, false, false, SETTINGS) == 0,
+                "D-pad Down stops power for the reset sample");
+        expect(turret.angleDegrees() == 0 && turret.controller.getVelocity() == 0,
+                "Reset zeroes both angle and old velocity history");
+        expect(turret.update(movedTicks, 0.10, READY, 45, false, true, false, false, SETTINGS) > 0,
+                "Auto aim resumes from the new zero");
+        turret.update(movedTicks + 853, 0.12, READY, 45, false, true, false, false, SETTINGS);
+        expect(Math.abs(turret.angleDegrees() - 10) < 0.01, "Encoder movement uses the new zero while held");
+
+        turret.update(movedTicks, 0.14, READY, 45, false, false, true, false, SETTINGS);
+        expect(turret.update(movedTicks, 0.16, READY, 45, false, false, false, false, SETTINGS) == 0,
+                "Manual input leaves auto off");
+        turret.update(movedTicks, 0.18, READY, 45, false, true, false, false, SETTINGS);
+        expect(turret.update(movedTicks, 0.20, READY, 45, false, false, false, false, SETTINGS) > 0,
+                "D-pad Down restarts auto after manual control");
+
+        turret.update(movedTicks, 0.22, UNAVAILABLE, 45, false, false, false, false, SETTINGS);
+        expect(turret.state().contains("FAULT"), "Unavailable odometry still faults");
+        turret.update(movedTicks, 0.24, BAD_READ, Double.NaN, false, true, false, false, SETTINGS);
+        expect(turret.angleDegrees() == 0 && !turret.state().contains("FAULT"),
+                "Explicit zero clears the previous fault without requiring a goal bearing");
+        expect(turret.update(movedTicks, 0.26, BAD_READ, Double.NaN, false, false, false, false, SETTINGS) == 0,
+                "Reset does not bypass bad-read protection");
+        expect(turret.update(movedTicks, 0.28, READY, 45, false, false, false, false, SETTINGS) == 0,
+                "First healthy sample still waits after reset");
+        expect(turret.update(movedTicks, 0.30, READY, 45, false, false, false, false, SETTINGS) > 0,
+                "Second healthy sample resumes reset auto aim");
+    }
+
     private static void odometryRecovery() {
         for (boolean firstUpdate : new boolean[] {true, false}) {
             for (int badSamples : new int[] {1, 20, 150}) {
-                Rig r = new Rig(40);
+                Rig r = new Rig();
                 if (!firstUpdate) expect(r.track(40, 60) > 0, "Aim starts before interrupted read");
                 for (int i = 0; i < badSamples; i++) {
                     expect(r.step(40, Double.NaN, BAD_READ, false, false, false) == 0,
@@ -64,7 +104,7 @@ public final class JackbotsV3TurretRecoveryTest {
             }
         }
 
-        Rig r = new Rig(40);
+        Rig r = new Rig();
         r.step(40, 60, BAD_READ, false, false, false);
         r.track(40, 60);
         r.step(40, 60, BAD_READ, false, false, false);
@@ -79,7 +119,7 @@ public final class JackbotsV3TurretRecoveryTest {
         expect(r.track(40, 60) == 0, "Re-enabled aim also requires two fresh readings");
         expect(r.track(40, 60) > 0, "Re-enabled aim recovers");
 
-        r = new Rig(40);
+        r = new Rig();
         r.step(40, 60, BAD_READ, false, false, false);
         expect(r.step(40, 60, BAD_READ, false, true, false) < 0, "Manual override works during a read pause");
         expect(r.track(40, 60) == 0, "Releasing manual control leaves auto off");
@@ -88,7 +128,7 @@ public final class JackbotsV3TurretRecoveryTest {
     private static void rearRecovery() {
         for (int sign : new int[] {-1, 1}) {
             // The saved runs crossed the rear seam at approximately 135 and 141 degrees.
-            Rig r = new Rig(sign * 135);
+            Rig r = new Rig();
             expect(r.track(sign * 135, sign * 172) * sign > 0, "Aim follows before the rear seam");
             expect(r.track(sign * 135, -sign * 179.9) == 0, "Seam crossing cuts power immediately");
             for (int i = 0; i < 80; i++) {
@@ -123,11 +163,11 @@ public final class JackbotsV3TurretRecoveryTest {
             expect(crossedFront && Math.abs(angle + sign * 158) <= 2.75,
                     "Turret reaches opposite-side target through the front");
 
-            r = new Rig(sign * 135);
+            r = new Rig();
             r.track(sign * 135, sign * 176);
             expect(r.track(sign * 135, sign * 160) * sign > 0, "Same-side target resumes as soon as it clears the band");
 
-            r = new Rig(sign * 135);
+            r = new Rig();
             r.track(sign * 135, sign * 176);
             r.step(sign * 135, -sign * 158, READY, true, false, false);
             for (int i = 0; i < 30; i++) expect(r.track(sign * 135, -sign * 158) == 0, "Auto-off cancels rear recovery");
@@ -135,35 +175,36 @@ public final class JackbotsV3TurretRecoveryTest {
     }
 
     private static void faultsRemainLatched() {
-        Rig r = new Rig(40);
+        Rig r = new Rig();
         expect(r.step(40, 60, UNAVAILABLE, false, false, false) == 0, "Device faults stop movement");
         expect(r.track(40, 60) == 0 && r.turret.state().contains("FAULT"), "Device faults require deliberate retry");
 
-        r = new Rig(40);
+        r = new Rig();
         r.track(40, Double.NaN);
         expect(r.track(40, 60) == 0 && r.turret.state().contains("FAULT"), "Invalid READY target stays faulted");
 
-        r = new Rig(40);
+        r = new Rig();
         for (int i = 0; i < 75; i++) r.track(40, 60);
         expect(r.turret.state().contains("No turret movement"), "A real jam still faults");
         r.step(40, 60, BAD_READ, false, false, false);
         for (int i = 0; i < 20; i++) expect(r.track(40, -160) == 0, "Read recovery and seam changes cannot clear a jam");
 
         for (int sign : new int[] {-1, 1}) {
-            r = new Rig(0);
+            r = new Rig();
             r.track(0, sign * 30);
             r.now += 0.2;
             expect(r.track(-sign * 2, sign * 30) == 0 && r.turret.state().contains("direction"),
                     "Sustained wrong encoder direction remains protected");
             expect(r.track(0, sign * 30) == 0, "Direction fault cannot auto-retry");
 
-            r = new Rig(sign * 179);
+            r = new Rig();
             expect(r.step(sign * 181, 0, READY, false, sign < 0, sign > 0) == 0, "Outward travel blocked");
             expect(r.step(sign * 181, 0, READY, false, sign > 0, sign < 0) * sign < 0, "Inward manual recovery allowed");
         }
     }
 
     public static void main(String[] args) {
+        if (args.length == 0 || args[0].equals("zero")) startupAndZeroing();
         if (args.length == 0 || args[0].equals("odometry")) odometryRecovery();
         if (args.length == 0 || args[0].equals("rear")) rearRecovery();
         if (args.length == 0 || args[0].equals("faults")) faultsRemainLatched();

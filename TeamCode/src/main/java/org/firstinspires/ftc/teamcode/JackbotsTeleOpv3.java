@@ -120,8 +120,6 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
     private LynxModule turretEncoderHub, batteryVoltageHub;
     private final ElapsedTime pinpointStartupClock = new ElapsedTime();
     private final StartingPose startingPose = new StartingPose();
-    // Preserve field coordinates when A resets the displayed local odometry X/Y.
-    private final FieldCoordinates fieldCoordinates = new FieldCoordinates();
     private final TurretTracking turret = new TurretTracking();
     private final ElapsedTime diagnosticClock = new ElapsedTime();
     private CsvLog diagnosticLog;
@@ -200,8 +198,9 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
 
             telemetry.setMsTransmissionInterval(100);
             telemetry.addLine("Left stick: field-relative drive | Right stick X: turn");
-            telemetry.addLine("A: reset local X/Y (preserve field aim) | LB: toggle intake | Hold RB: outtake");
+            telemetry.addLine("A: zero heading (preserve X/Y) | LB: toggle intake | Hold RB: outtake");
             telemetry.addLine("LT/RT: manual turret | Both: stop/clear fault | D-pad Up: toggle auto aim");
+            telemetry.addLine("D-pad Down: set current turret position to 0 degrees and restart auto aim");
             telemetry.addData("Left turret connection", leftTurretServo.getConnectionInfo());
             telemetry.addData("Right turret connection", rightTurretServo.getConnectionInfo());
             telemetry.addLine("X: toggle flywheels on/off | B: toggle intake up/down | Hold Y: open blocker");
@@ -215,8 +214,8 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                 if (!sampleSensors()) return;
                 Pose2D pose = odo.getPosition();
                 telemetry.addLine("INIT: keep robot still until odometry calibration finishes.");
-                telemetry.addLine("Aim turret at the goal listed below before START.");
-                telemetry.addLine("START captures the aligned turret reference and enables auto aim.");
+                telemetry.addLine("Point turret straight ahead (0 degrees) before START.");
+                telemetry.addLine("START captures turret zero and enables auto aim.");
                 telemetry.addData("Odometry status", odo.getDeviceStatus());
                 telemetry.addData("Starting field pose applied", startingPose.initialized);
                 telemetry.addData("Distance (m) X", "%.3f", pose.getX(DistanceUnit.METER));
@@ -235,9 +234,8 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
             if (isStopRequested()) return;
             // Capture fresh pose/encoder samples together, never an old INIT encoder reading.
             if (!sampleSensors()) return;
-            turret.onStart(sampledTurretTicks,
-                    startingPose.initialized && odo.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY,
-                    calculateAndReportTurretTarget(odo.getPosition()), gamepad1.dpad_up);
+            turret.onStart(sampledTurretTicks, clock.seconds(), gamepad1.dpad_up, gamepad1.dpad_down);
+            calculateAndReportTurretTarget(odo.getPosition());
             diagnosticPhase = "ACTIVE";
             sampleShooterDiagnostics(frontTicksPerSecondPerRPM, backTicksPerSecondPerRPM);
             writeDiagnostics("START", true);
@@ -245,7 +243,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
             intakeLeft.setPosition(INTAKE_LEFT_DOWN_POSITION);
             intakeRight.setPosition(INTAKE_RIGHT_DOWN_POSITION);
 
-            // A held while pressing START must be released/re-pressed to reset X/Y.
+            // A held while pressing START must be released/re-pressed to reset heading.
             boolean previousA = gamepad1.a, previousX = false;
             boolean flywheelsEnabled = false;
             IntakeControl intake = new IntakeControl();
@@ -259,6 +257,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                 boolean leftBumper = gamepad1.left_bumper;
                 boolean rightBumper = gamepad1.right_bumper;
                 boolean toggleTracking = gamepad1.dpad_up;
+                boolean zeroTurret = gamepad1.dpad_down;
                 boolean leftTrigger = gamepad1.left_trigger > TURRET_TRIGGER_THRESHOLD;
                 boolean rightTrigger = gamepad1.right_trigger > TURRET_TRIGGER_THRESHOLD;
 
@@ -271,12 +270,9 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                     telemetry.addLine("Keep robot still: waiting for starting field pose (198, -217.4 mm).");
                 }
                 Pose2D pose = odo.getPosition();
-                if (startingPose.initialized && a && !previousA) {
-                    // Reset distance once per press without changing field-drive alignment
-                    // or moving the field goals / goal-selection boundary.
-                    fieldCoordinates.resetLocalXY(pose.getX(DistanceUnit.MM), pose.getY(DistanceUnit.MM));
-                    pose = new Pose2D(DistanceUnit.METER, 0.0, 0.0,
-                            AngleUnit.RADIANS, pose.getHeading(AngleUnit.RADIANS));
+                boolean headingReset = startingPose.initialized && a && !previousA;
+                if (headingReset) {
+                    pose = withZeroHeading(pose);
                     odo.setPosition(pose);
                 }
 
@@ -320,9 +316,10 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                     if (odoStatus == GoBildaPinpointDriver.DeviceStatus.READY) odometry = OdometryHealth.READY;
                     else if (odoStatus == GoBildaPinpointDriver.DeviceStatus.FAULT_BAD_READ) odometry = OdometryHealth.BAD_READ;
                 }
+                boolean turretZeroed = zeroTurret && !turret.previousZero;
                 double turretPower = turret.update(sampledTurretTicks, clock.seconds(),
                         odometry,
-                        idealTheta, toggleTracking, leftTrigger, rightTrigger,
+                        idealTheta, toggleTracking, zeroTurret, leftTrigger, rightTrigger,
                         turretSettings());
                 // Both CR servos drive one turret and share the same controller output.
                 leftTurretServo.setPower(turretPower);
@@ -351,7 +348,8 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                 diagnosticFrontTargetRpm = frontFlywheelTargetRpm;
                 diagnosticBackTargetRpm = backFlywheelTargetRpm;
                 sampleShooterDiagnostics(frontTicksPerSecondPerRPM, backTicksPerSecondPerRPM);
-                writeDiagnostics(a && !previousA ? "LOCAL_XY_RESET" : "SAMPLE", a && !previousA);
+                if (headingReset) writeDiagnostics("HEADING_RESET", true);
+                writeDiagnostics(turretZeroed ? "TURRET_ZERO_RESET" : "SAMPLE", turretZeroed);
 
                 telemetry.addData("Color detected", colorDetected);
                 telemetry.addData("Ball confirmed (" + ColorConfirmation.REQUIRED_SECONDS + " seconds)", intake.colorConfirmed);
@@ -366,7 +364,8 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                 addTurretTelemetry(turret, idealTheta);
                 telemetry.addData("Turret CSV", diagnosticLog.status());
                 telemetry.addData("Odometry status", odo.getDeviceStatus());
-                telemetry.addLine("D-pad Up: toggle auto aim / off-on to retry | Reference captured only at START");
+                telemetry.addLine("A: zero heading (preserve X/Y) | D-pad Up: toggle auto aim / off-on to retry");
+                telemetry.addLine("D-pad Down: set current turret position to 0 degrees and restart auto aim");
                 if ("REAR_TRAVEL_PAUSE".equals(turret.controller.phase)) {
                     telemetry.addLine("Auto aim waiting for goal to clear rear limit; then returns through allowed travel automatically.");
                 }
@@ -420,8 +419,8 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
 
     private double calculateAndReportTurretTarget(Pose2D pose) {
         diagnosticPose = pose;
-        double robotX = fieldCoordinates.x(pose.getX(DistanceUnit.MM));
-        double robotY = fieldCoordinates.y(pose.getY(DistanceUnit.MM));
+        double robotX = pose.getX(DistanceUnit.MM);
+        double robotY = pose.getY(DistanceUnit.MM);
         // Use the odometry heading in radians for trig; the drive offset is separate.
         double currentHeading = pose.getHeading(AngleUnit.RADIANS);
         TurretTarget target = new TurretTarget(robotX, robotY, currentHeading);
@@ -437,17 +436,10 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         return target.idealTheta;
     }
 
-    /** Preserve the arena frame across any number of displayed local X/Y resets. */
-    static final class FieldCoordinates {
-        private double originXMM, originYMM;
-
-        double x(double localXMM) { return localXMM + originXMM; }
-        double y(double localYMM) { return localYMM + originYMM; }
-
-        void resetLocalXY(double localXMM, double localYMM) {
-            originXMM += localXMM;
-            originYMM += localYMM;
-        }
+    /** Reset field-drive/aim heading without moving the robot's field position. */
+    static Pose2D withZeroHeading(Pose2D pose) {
+        return new Pose2D(DistanceUnit.MM, pose.getX(DistanceUnit.MM), pose.getY(DistanceUnit.MM),
+                AngleUnit.RADIANS, 0.0);
     }
 
     /** Fixed goal point in arena coordinates, measured in millimeters. */
@@ -477,7 +469,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         final double pivotX, pivotY, idealTheta;
 
         TurretTarget(double robotX, double robotY, double currentHeading) {
-            // Select by the robot's arena X, not local reset X or the offset turret pivot.
+            // Select by the robot's arena X, not the offset turret pivot.
             goal = FieldGoal.forRobotX(robotX);
             pivotX = robotX - TURRET_OFFSET_X_MM * Math.cos(currentHeading);
             pivotY = robotY - TURRET_OFFSET_X_MM * Math.sin(currentHeading);
@@ -571,7 +563,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         double heading = diagnosticPose == null ? Double.NaN : diagnosticPose.getHeading(AngleUnit.DEGREES);
         double now = diagnosticClock.seconds();
         diagnosticLog.record(now, event, turret.state(), force,
-                diagnosticPhase, x, y, fieldCoordinates.x(x), fieldCoordinates.y(y), heading,
+                diagnosticPhase, x, y, x, y, heading,
                 diagnosticGoal.xMm, diagnosticGoal.yMm, sampledTurretTicks, diagnosticEncoderValid,
                 turret.referenceTicks, turret.signedTicks, turret.referenceAngleDegrees,
                 turret.referenceEstablished, startingPose.initialized,
@@ -597,7 +589,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                 + "raw_encoder_ticks,encoder_read_valid,reference_ticks,signed_ticks,reference_cw_deg,"
                 + "reference_established,starting_pose_confirmed,turret_cw_deg,target_cw_deg,error_deg,"
                 + "commanded_power,auto_requested,tracking_active,odometry_status,stop_requested,thread_interrupted,"
-                + "left_trigger,right_trigger,dpad_up,a_reset_xy,drive_forward,drive_right,drive_turn,"
+                + "left_trigger,right_trigger,dpad_up,a_reset_heading,drive_forward,drive_right,drive_turn,"
                 + "turret_p,turret_i,turret_d,turret_f,min_power,max_power,tolerance_deg,"
                 + "turret_velocity_deg_s,motion_phase,start_power,start_pulse_s,coast_lookahead_s,"
                 + "flywheels_enabled,roller_power,blocker_open,"
@@ -729,7 +721,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
     private void addTurretTelemetry(TurretTracking turret, double idealTheta) {
         telemetry.addData("Turret auto requested", turret.trackingRequested);
         telemetry.addData("Turret reference", turret.referenceEstablished
-                ? "Goal alignment captured at START" : "Not captured");
+                ? "Straight-ahead zero captured at START / D-pad Down" : "Not captured");
         telemetry.addData("Turret state", turret.state());
         telemetry.addData("Turret angle (Degrees)", "%.2f", turret.angleDegrees());
         telemetry.addData("Turret velocity (deg/s)", "%.2f", turret.controller.getVelocity());
@@ -756,32 +748,43 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         private boolean trackingRequested;
         private boolean trackingActive;
         private boolean previousToggle;
+        private boolean previousZero;
 
-        /** Capture the operator's initial alignment with the goal exactly once. */
-        void onStart(int rawTicks, boolean odometryReady, double idealTheta, boolean toggleHeld) {
+        /** Capture the straight-ahead encoder zero once, independently of the goal bearing. */
+        void onStart(int rawTicks, double now, boolean toggleHeld, boolean zeroHeld) {
             if (started) return;
             previousToggle = toggleHeld;
+            previousZero = zeroHeld;
             started = true;
-            referenceEstablished = odometryReady && Double.isFinite(idealTheta)
-                    && idealTheta >= -180.0 && idealTheta < 180.0;
-            if (referenceEstablished) {
-                referenceTicks = rawTicks;
-                referenceAngleDegrees = idealTheta;
-                signedTicks = 0;
-                trackingRequested = true;
-                // Check odometry even on the very first update after START.
-                trackingActive = true;
-            }
+            zeroReference(rawTicks, now);
+        }
+
+        private void zeroReference(int rawTicks, double now) {
+            referenceTicks = rawTicks;
+            referenceAngleDegrees = 0.0;
+            signedTicks = 0;
+            referenceEstablished = true;
+            trackingRequested = true;
+            trackingActive = false;
+            controller.rebase(0.0, 0, now);
         }
 
         double update(int rawTicks, double now, OdometryHealth odometry, double idealTheta,
-                      boolean toggle, boolean manualLeft, boolean manualRight,
+                      boolean toggle, boolean zero, boolean manualLeft, boolean manualRight,
                       TurretAimController.Settings settings) {
             // Without a valid START reference neither aim nor physical travel limits are known.
             if (!started || !referenceEstablished) return 0.0;
             signedTicks = (long) rawTicks - referenceTicks;
             boolean togglePressed = toggle && !previousToggle;
+            boolean zeroPressed = zero && !previousZero;
             previousToggle = toggle;
+            previousZero = zero;
+
+            if (zeroPressed) {
+                zeroReference(rawTicks, now);
+                // Stop for the reset sample; resume aim with fresh controller history next loop.
+                return 0.0;
+            }
 
             if (togglePressed) trackingRequested = !trackingRequested;
             // Preserve manual directions: LT negative, RT positive.
@@ -801,8 +804,8 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         }
 
         String state() {
-            if (!started) return "Aim at the goal; waiting for START";
-            if (!referenceEstablished) return "START reference failed: restart with odometry READY and turret aimed at the goal";
+            if (!started) return "Point turret straight ahead; waiting for START";
+            if (!referenceEstablished) return "Turret zero not captured";
             return controller.getState();
         }
     }
@@ -847,6 +850,19 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         private int consecutiveReadySamples;
         private String fault;
         String phase = "IDLE";
+
+        /** Discard motion history when the encoder's software zero changes. */
+        void rebase(double angle, long ticks, double now) {
+            resetMotion(ticks, now);
+            lastAngle = angle;
+            lastTime = now;
+            velocity = 0.0;
+            targetDegrees = angle;
+            previousTracking = previousPositive = previousNegative = false;
+            furthestForwardTicks = ticks;
+            lastForwardTime = now;
+            phase = "IDLE";
+        }
 
         double update(double angle, long ticks, double now, boolean positive, boolean negative,
                       TurretAimController.Settings settings, boolean tracking, OdometryHealth odometry,
