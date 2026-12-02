@@ -73,15 +73,13 @@ public final class JackbotsV3GoalSelectionTest {
                 JackbotsTeleOpv3.SmoothTurretController.DEFAULT_MAX_POWER, 0.2, 1, 360, 2);
         double angle = 0;
         double ticksPerDegree = 8192.0 * 3.75 / 360;
-        turret.onStart(12345, 0, false, false, false);
-        turret.update(12345, 0, JackbotsTeleOpv3.OdometryHealth.READY, 0,
-                false, true, false, false, false, settings);
+        turret.onStart(12345, 0, false, false);
         for (int i = 0; i < 1000; i++) {
             // Cross to the back half, then return to the front without toggling or re-zeroing.
             double desired = target(i < 50 || i >= 500 ? 1800 : 1850, -1000, 0).idealTheta;
             int ticks = 12345 + (int) Math.round(angle * ticksPerDegree);
             double power = turret.update(ticks, i * 0.02, JackbotsTeleOpv3.OdometryHealth.READY,
-                    desired, false, false, false, false, false, settings);
+                    desired, false, false, false, false, settings);
             expect(!turret.state().contains("FAULT"), "Goal changes keep tracking healthy: " + turret.state());
             near(turret.angleDegrees(), angle, 0.006, "Goal change cannot recapture the encoder reference");
             angle += power * 180 * 0.02;

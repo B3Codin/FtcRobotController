@@ -10,7 +10,6 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
-import com.qualcomm.robotcore.hardware.DigitalChannel;
 import com.qualcomm.robotcore.hardware.NormalizedRGBA;
 import com.qualcomm.robotcore.hardware.PwmControl;
 import com.qualcomm.robotcore.hardware.Servo;
@@ -59,8 +58,6 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
     public static volatile double TURRET_MAX_SPEED = SmoothTurretController.DEFAULT_MAX_POWER;
     // Automatic aiming stops within +/- this many degrees of IdealTheta.
     public static volatile double TURRET_TOLERANCE_DEGREES = 2.0;
-    // Previous measured reference at clockwise entry into the magnet zone; startup only.
-    public static volatile double TURRET_MAGNET_ANGLE_DEGREES = 10.2494;
     static final double TURRET_STARTUP_GOAL_POWER = 0.3;
 
     private static TurretAimController.Settings turretSettings() {
@@ -121,7 +118,6 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
     private DcMotorEx flyFront, flyBack;
     private Servo intakeLeft, intakeRight, blockServo;
     private CRServo leftTurretServo, rightTurretServo;
-    private DigitalChannel turretMagnet;
     private GoBildaPinpointDriver odo;
     private List<LynxModule> hubs;
     private LynxModule turretEncoderHub, batteryVoltageHub;
@@ -221,9 +217,8 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                 if (!sampleSensors()) return;
                 Pose2D pose = odo.getPosition();
                 telemetry.addLine("INIT: keep robot still until odometry calibration finishes.");
-                telemetry.addLine("Start turret near straight ahead, on or left of the magnet.");
-                telemetry.addLine("START: clockwise magnet calibration once at 0.1, then goal aim at 0.3.");
-                telemetry.addLine("Starting on the magnet: back off first, then re-enter clockwise.");
+                telemetry.addLine("Point turret straight ahead (0 degrees) before START.");
+                telemetry.addLine("START captures turret zero, then aims toward the goal at 0.3.");
                 telemetry.addData("Odometry status", odo.getDeviceStatus());
                 telemetry.addData("Starting field pose applied", startingPose.initialized);
                 telemetry.addData("Distance (m) X", "%.3f", pose.getX(DistanceUnit.METER));
@@ -242,8 +237,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
             if (isStopRequested()) return;
             // Capture fresh pose/encoder samples together, never an old INIT encoder reading.
             if (!sampleSensors()) return;
-            turret.onStart(sampledTurretTicks, clock.seconds(), gamepad1.dpad_up, gamepad1.dpad_down,
-                    !turretMagnet.getState());
+            turret.onStart(sampledTurretTicks, clock.seconds(), gamepad1.dpad_up, gamepad1.dpad_down);
             calculateAndReportTurretTarget(odo.getPosition());
             diagnosticPhase = "ACTIVE";
             sampleShooterDiagnostics(frontTicksPerSecondPerRPM, backTicksPerSecondPerRPM);
@@ -326,12 +320,9 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                     else if (odoStatus == GoBildaPinpointDriver.DeviceStatus.FAULT_BAD_READ) odometry = OdometryHealth.BAD_READ;
                 }
                 boolean turretZeroed = zeroTurret && !turret.previousZero;
-                // The sensor is read only during startup homing, never after capture or cancellation.
-                boolean magnetDetected = turret.needsMagnetSample() && !turretMagnet.getState();
-                boolean magnetWasCalibrated = turret.magnetCalibrated;
                 double turretPower = turret.update(sampledTurretTicks, clock.seconds(),
                         odometry,
-                        idealTheta, toggleTracking, zeroTurret, leftTrigger, rightTrigger, magnetDetected,
+                        idealTheta, toggleTracking, zeroTurret, leftTrigger, rightTrigger,
                         turretSettings());
                 // Both CR servos drive one turret and share the same controller output.
                 leftTurretServo.setPower(turretPower);
@@ -361,7 +352,6 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                 diagnosticBackTargetRpm = backFlywheelTargetRpm;
                 sampleShooterDiagnostics(frontTicksPerSecondPerRPM, backTicksPerSecondPerRPM);
                 if (headingReset) writeDiagnostics("HEADING_RESET", true);
-                if (!magnetWasCalibrated && turret.magnetCalibrated) writeDiagnostics("STARTUP_MAGNET_ZERO", true);
                 writeDiagnostics(turretZeroed ? "TURRET_ZERO_RESET" : "SAMPLE", turretZeroed);
 
                 telemetry.addData("Color detected", colorDetected);
@@ -497,8 +487,6 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
     }
 
     private void configureTurretEncoder() {
-        turretMagnet = hardwareMap.get(DigitalChannel.class, "limitSwitch");
-        turretMagnet.setMode(DigitalChannel.Mode.INPUT);
         hubs = hardwareMap.getAll(LynxModule.class);
         for (LynxModule hub : hubs) {
             if (hub.isParent()) {
@@ -737,8 +725,6 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         telemetry.addData("Turret auto requested", turret.trackingRequested);
         telemetry.addData("Turret reference", turret.referenceEstablished
                 ? turret.referenceSource : "Not captured");
-        telemetry.addData("Startup magnet", turret.magnetCalibrated ? "Captured once; sensor disabled"
-                : turret.needsMagnetSample() ? "Waiting for clockwise entry" : "Sensor disabled");
         telemetry.addData("Turret state", turret.state());
         telemetry.addData("Turret angle (Degrees)", "%.2f", turret.angleDegrees());
         telemetry.addData("Turret velocity (deg/s)", "%.2f", turret.controller.getVelocity());
@@ -755,18 +741,9 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
 
     /** Hardware-independent input handling around the existing turret controller. */
     static final class TurretTracking {
-        private enum Startup { WAITING_FOR_START, CLEARING_MAGNET, SEEKING_MAGNET, AIMING_AT_GOAL, COMPLETE, FAILED }
         private static final double TICKS_PER_DEGREE = 8192.0 * (90.0 / 24.0) / 360.0;
-        private static final double HOMING_POWER = 0.1;
-        private static final double HOMING_TIMEOUT_SECONDS = 15.0;
-        private static final TurretAimController.Settings HOMING_SETTINGS =
-                new TurretAimController.Settings(0, 0, 0, 0, 0, HOMING_POWER,
-                        HOMING_POWER, HOMING_POWER, 2 * TURRET_LIMIT_DEGREES, 1);
         final SmoothTurretController controller = new SmoothTurretController();
-        private final TurretMagnetZero magnetZero = new TurretMagnetZero();
-        private Startup startup = Startup.WAITING_FOR_START;
-        private double homingStarted;
-        private boolean magnetCalibrated;
+        private boolean startupGoalMove;
         private String referenceSource = "Not captured";
         private int referenceTicks;
         private double referenceAngleDegrees = Double.NaN;
@@ -778,36 +755,30 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         private boolean previousToggle;
         private boolean previousZero;
 
-        /** Start one magnet calibration, using the initial position as a provisional zero. */
-        void onStart(int rawTicks, double now, boolean toggleHeld, boolean zeroHeld, boolean magnetDetected) {
+        /** Capture straight-ahead zero once, then start the initial goal movement. */
+        void onStart(int rawTicks, double now, boolean toggleHeld, boolean zeroHeld) {
             if (started) return;
             previousToggle = toggleHeld;
             previousZero = zeroHeld;
             started = true;
-            setReference(rawTicks, 0.0, now);
-            referenceSource = "Provisional START zero; awaiting magnet";
+            zeroReference(rawTicks, now);
+            referenceSource = "START straight-ahead zero";
             trackingRequested = true;
-            magnetZero.update(rawTicks, magnetDetected);
-            homingStarted = now;
-            startup = magnetDetected ? Startup.CLEARING_MAGNET : Startup.SEEKING_MAGNET;
+            startupGoalMove = true;
         }
 
-        boolean needsMagnetSample() {
-            return startup == Startup.CLEARING_MAGNET || startup == Startup.SEEKING_MAGNET;
-        }
-
-        private void setReference(int rawTicks, double angle, double now) {
+        private void zeroReference(int rawTicks, double now) {
             referenceTicks = rawTicks;
-            referenceAngleDegrees = angle;
+            referenceAngleDegrees = 0.0;
             signedTicks = 0;
             referenceEstablished = true;
             trackingActive = false;
-            controller.rebase(angle, 0, now);
+            controller.rebase(0.0, 0, now);
         }
 
         double update(int rawTicks, double now, OdometryHealth odometry, double idealTheta,
                       boolean toggle, boolean zero, boolean manualLeft, boolean manualRight,
-                      boolean magnetDetected, TurretAimController.Settings settings) {
+                      TurretAimController.Settings settings) {
             // Without a valid START reference neither aim nor physical travel limits are known.
             if (!started || !referenceEstablished) return 0.0;
             signedTicks = (long) rawTicks - referenceTicks;
@@ -817,8 +788,8 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
             previousZero = zero;
 
             if (zeroPressed) {
-                startup = Startup.COMPLETE;
-                setReference(rawTicks, 0.0, now);
+                startupGoalMove = false;
+                zeroReference(rawTicks, now);
                 referenceSource = "D-pad Down straight-ahead zero";
                 trackingRequested = true;
                 // Stop for the reset sample; resume aim with fresh controller history next loop.
@@ -826,9 +797,9 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
             }
 
             if (togglePressed || manualLeft || manualRight) {
-                // Driver intervention ends startup permanently; no later action re-arms the sensor.
-                if (startup != Startup.COMPLETE) {
-                    startup = Startup.COMPLETE;
+                // Driver intervention ends the initial constant-power goal movement.
+                if (startupGoalMove) {
+                    startupGoalMove = false;
                     controller.rebase(angleDegrees(), signedTicks, now);
                 }
                 if (togglePressed) trackingRequested = !trackingRequested;
@@ -836,58 +807,16 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
             // Preserve manual directions: LT negative, RT positive.
             // Any manual input leaves auto off until D-pad Up explicitly resumes it.
             if (manualLeft || manualRight) trackingRequested = false;
-            if (startup == Startup.FAILED) return 0.0;
-            if (needsMagnetSample()) return updateHoming(rawTicks, now, magnetDetected);
             // Let the controller see bad reads even when auto is first enabled during one.
             // Otherwise the first READY sample could bypass the recovery confirmation.
             trackingActive = trackingRequested;
             double power = controller.update(angleDegrees(), signedTicks, now,
                     manualRight, manualLeft, settings,
-                    trackingActive, odometry, idealTheta, startup == Startup.AIMING_AT_GOAL);
-            if (startup == Startup.AIMING_AT_GOAL && "ALIGNED".equals(controller.phase)) {
-                startup = Startup.COMPLETE;
+                    trackingActive, odometry, idealTheta, startupGoalMove);
+            if (startupGoalMove && "ALIGNED".equals(controller.phase)) {
+                startupGoalMove = false;
             }
             return power;
-        }
-
-        private double updateHoming(int rawTicks, double now, boolean magnetDetected) {
-            double magnetAngle = TURRET_MAGNET_ANGLE_DEGREES;
-            if (!Double.isFinite(magnetAngle) || Math.abs(magnetAngle) > TURRET_LIMIT_DEGREES) {
-                return failHoming("Invalid magnet calibration angle");
-            }
-            if (now - homingStarted >= HOMING_TIMEOUT_SECONDS) return failHoming("Magnet search timed out");
-
-            // TurretMagnetZero accepts only a new detection with increasing (clockwise) ticks.
-            boolean captured = magnetZero.update(rawTicks, magnetDetected,
-                    startup == Startup.SEEKING_MAGNET ? magnetAngle : Double.NaN);
-            if (captured) {
-                setReference(rawTicks, magnetAngle, now);
-                referenceSource = "Startup magnet clockwise entry";
-                magnetCalibrated = true;
-                startup = Startup.AIMING_AT_GOAL;
-                return 0.0;
-            }
-            if (startup == Startup.CLEARING_MAGNET && !magnetDetected) {
-                startup = Startup.SEEKING_MAGNET;
-                controller.rebase(angleDegrees(), signedTicks, now);
-                return 0.0;
-            }
-
-            double power = controller.update(angleDegrees(), signedTicks, now,
-                    startup == Startup.SEEKING_MAGNET, startup == Startup.CLEARING_MAGNET,
-                    HOMING_SETTINGS, false, OdometryHealth.READY, 0);
-            if ("TRAVEL_LIMIT".equals(controller.phase)) return failHoming("Magnet not found before travel limit");
-            if ("FAULT".equals(controller.phase)) {
-                startup = Startup.FAILED;
-                trackingRequested = false;
-            }
-            return power;
-        }
-
-        private double failHoming(String reason) {
-            startup = Startup.FAILED;
-            trackingRequested = false;
-            return controller.fail(reason);
         }
 
         double angleDegrees() {
@@ -896,9 +825,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         }
 
         String state() {
-            if (!started) return "Waiting for START to calibrate magnet once";
-            if (startup == Startup.CLEARING_MAGNET) return "Startup: backing off magnet at 0.1";
-            if (startup == Startup.SEEKING_MAGNET) return "Startup: seeking clockwise magnet entry at 0.1";
+            if (!started) return "Point turret straight ahead; waiting for START";
             if (!referenceEstablished) return "Turret zero not captured";
             return controller.getState();
         }
