@@ -45,23 +45,43 @@ public final class JackbotsV3GoalSelectionTest {
         expect(Double.isNaN(target(2289, -1500, 0).idealTheta), "Coincident back-goal pivot has no aim bearing");
     }
 
-    private static void headingResets() {
+    private static void driverHeadingOffset() {
         for (double x : new double[] {198, 1829, 2200}) {
             for (double heading : new double[] {-179, -37, 0, 90, 179}) {
-                Pose2D original = new Pose2D(DistanceUnit.METER, x / 1000, -0.5,
+                Pose2D pose = new Pose2D(DistanceUnit.METER, x / 1000, -0.5,
                         AngleUnit.DEGREES, heading);
-                Pose2D reset = JackbotsTeleOpv3.withZeroHeading(original);
-                near(reset.getX(DistanceUnit.MM), x, 1e-9, "Heading reset preserves X");
-                near(reset.getY(DistanceUnit.MM), -500, 1e-9, "Heading reset preserves Y");
-                near(reset.getHeading(AngleUnit.DEGREES), 0, 0, "Heading reset sets zero degrees");
-                JackbotsTeleOpv3.TurretTarget after = target(reset.getX(DistanceUnit.MM),
-                        reset.getY(DistanceUnit.MM), reset.getHeading(AngleUnit.DEGREES));
-                expect(after.goal == target(x, -500, heading).goal, "Heading reset preserves selected field goal");
-                near(after.idealTheta, target(x, -500, 0).idealTheta, 1e-9, "Aim uses the reset heading");
-                Pose2D repeated = JackbotsTeleOpv3.withZeroHeading(reset);
-                near(repeated.getX(DistanceUnit.MM), x, 1e-9, "Repeated reset preserves X");
-                near(repeated.getY(DistanceUnit.MM), -500, 1e-9, "Repeated reset preserves Y");
+                JackbotsTeleOpv3.DriverHeading driver = new JackbotsTeleOpv3.DriverHeading();
+                near(driver.radians(pose), Math.toRadians(heading + 90), 1e-9, "Driver frame starts with the red-side offset");
+                JackbotsTeleOpv3.TurretTarget before = target(x, -500, heading);
+                driver.reset(pose);
+                near(driver.radians(pose), 0, 1e-9, "A resets the current driver heading to zero");
+                near(pose.getX(DistanceUnit.MM), x, 1e-9, "Driver offset preserves odometry X");
+                near(pose.getY(DistanceUnit.MM), -500, 1e-9, "Driver offset preserves odometry Y");
+                near(pose.getHeading(AngleUnit.DEGREES), heading, 1e-9, "Driver offset preserves odometry heading");
+                JackbotsTeleOpv3.TurretTarget after = target(pose.getX(DistanceUnit.MM),
+                        pose.getY(DistanceUnit.MM), pose.getHeading(AngleUnit.DEGREES));
+                expect(after.goal == before.goal, "Driver offset preserves selected field goal");
+                near(after.idealTheta, before.idealTheta, 1e-9, "Driver offset preserves turret aim angle");
+                driver.reset(pose);
+                near(driver.radians(pose), 0, 1e-9, "Repeated A presses at the same pose remain zero");
+                Pose2D turned = new Pose2D(DistanceUnit.MM, x, -500, AngleUnit.DEGREES, heading + 15);
+                double relativeHeading = driver.radians(turned);
+                near(Math.cos(relativeHeading), Math.cos(Math.toRadians(15)), 1e-9,
+                        "Subsequent rotation is relative to the captured heading, including angle wrap");
+                near(Math.sin(relativeHeading), Math.sin(Math.toRadians(15)), 1e-9,
+                        "Driver heading follows rotation instead of staying pinned at zero");
+                driver.reset(turned);
+                near(driver.radians(turned), 0, 1e-9, "A at a new orientation establishes a new driver zero");
             }
+        }
+
+        JackbotsTeleOpv3.DriverHeading driver = new JackbotsTeleOpv3.DriverHeading();
+        // Robot heading, robot-forward component, robot-right component for forward stick.
+        for (double[] direction : new double[][] {{0, 0, 1}, {90, -1, 0}, {-90, 1, 0}, {180, 0, -1}}) {
+            Pose2D pose = new Pose2D(DistanceUnit.MM, 198, -217.4, AngleUnit.DEGREES, direction[0]);
+            double driveHeading = driver.radians(pose);
+            near(Math.cos(driveHeading), direction[1], 1e-9, "Red forward stick has correct robot-forward component");
+            near(Math.sin(driveHeading), direction[2], 1e-9, "Red forward stick points field-right at every robot heading");
         }
     }
 
@@ -89,7 +109,7 @@ public final class JackbotsV3GoalSelectionTest {
 
     public static void main(String[] args) {
         selectionAndGeometry();
-        headingResets();
+        driverHeadingOffset();
         controllerFollowsBothGoals();
         System.out.println("Passed " + checks + " v3 goal selection checks.");
     }

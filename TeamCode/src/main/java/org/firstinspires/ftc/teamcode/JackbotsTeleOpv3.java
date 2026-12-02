@@ -98,7 +98,6 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
     private static final double SHOOTER_READY_HOLD_S = 0.25;
     private static final double FRONT_READY_TOLERANCE_RPM = 75;
     private static final double BACK_READY_TOLERANCE_RPM = 100;
-    private static final double HEADING_OFFSET_DEGREES = 0.0;
     // Matches the tested direction in RollerTest; the right motor is reversed.
     private static final double INTAKE_ROLLER_POWER = -1.0;
     private static final double OUTTAKE_ROLLER_POWER = 0.5;
@@ -201,7 +200,8 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
 
             telemetry.setMsTransmissionInterval(100);
             telemetry.addLine("Left stick: field-relative drive | Right stick X: turn");
-            telemetry.addLine("A: zero heading (preserve X/Y) | LB: toggle intake | Hold RB: outtake");
+            telemetry.addLine("Drive starts with 90 degrees clockwise offset | A: zero driver heading");
+            telemetry.addLine("LB: toggle intake | Hold RB: outtake");
             telemetry.addLine("LT/RT: manual turret | Both: stop/clear fault | D-pad Up: toggle auto aim");
             telemetry.addLine("D-pad Down: set current turret position to 0 degrees and restart auto aim");
             telemetry.addData("Left turret connection", leftTurretServo.getConnectionInfo());
@@ -246,8 +246,9 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
             intakeLeft.setPosition(INTAKE_LEFT_DOWN_POSITION);
             intakeRight.setPosition(INTAKE_RIGHT_DOWN_POSITION);
 
-            // A held while pressing START must be released/re-pressed to reset heading.
+            // A held while pressing START must be released/re-pressed to zero the driver heading.
             boolean previousA = gamepad1.a, previousX = false;
+            DriverHeading driverHeading = new DriverHeading();
             boolean flywheelsEnabled = false;
             IntakeControl intake = new IntakeControl();
             RollerControl rollers = new RollerControl(gamepad1.left_bumper);
@@ -273,14 +274,12 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                     telemetry.addLine("Keep robot still: waiting for starting field pose (198, -217.4 mm).");
                 }
                 Pose2D pose = odo.getPosition();
-                boolean headingReset = startingPose.initialized && a && !previousA;
-                if (headingReset) {
-                    pose = withZeroHeading(pose);
-                    odo.setPosition(pose);
+                boolean driverHeadingChanged = a && !previousA;
+                if (driverHeadingChanged) {
+                    driverHeading.reset(pose);
                 }
 
-                double heading = pose.getHeading(AngleUnit.RADIANS)
-                        + Math.toRadians(HEADING_OFFSET_DEGREES);
+                double heading = driverHeading.radians(pose);
                 double fieldForward = -gamepad1.left_stick_y;
                 double fieldRight = gamepad1.left_stick_x;
                 double robotForward = fieldForward * Math.cos(heading)
@@ -351,7 +350,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                 diagnosticFrontTargetRpm = frontFlywheelTargetRpm;
                 diagnosticBackTargetRpm = backFlywheelTargetRpm;
                 sampleShooterDiagnostics(frontTicksPerSecondPerRPM, backTicksPerSecondPerRPM);
-                if (headingReset) writeDiagnostics("HEADING_RESET", true);
+                if (driverHeadingChanged) writeDiagnostics("DRIVER_HEADING_RESET", true);
                 writeDiagnostics(turretZeroed ? "TURRET_ZERO_RESET" : "SAMPLE", turretZeroed);
 
                 telemetry.addData("Color detected", colorDetected);
@@ -364,10 +363,11 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                 telemetry.addData("Distance (m) X", "%.3f", pose.getX(DistanceUnit.METER));
                 telemetry.addData("Distance (m) Y", "%.3f", pose.getY(DistanceUnit.METER));
                 telemetry.addData("Heading (Degrees)", "%.1f", pose.getHeading(AngleUnit.DEGREES));
+                telemetry.addData("Driver heading (Degrees)", "%.1f", Math.toDegrees(heading));
                 addTurretTelemetry(turret, idealTheta);
                 telemetry.addData("Turret CSV", diagnosticLog.status());
                 telemetry.addData("Odometry status", odo.getDeviceStatus());
-                telemetry.addLine("A: zero heading (preserve X/Y) | D-pad Up: toggle auto aim / off-on to retry");
+                telemetry.addLine("A: zero driver heading | D-pad Up: toggle auto aim / off-on to retry");
                 telemetry.addLine("D-pad Down: set current turret position to 0 degrees and restart auto aim");
                 if ("REAR_TRAVEL_PAUSE".equals(turret.controller.phase)) {
                     telemetry.addLine("Auto aim waiting for goal to clear rear limit; then returns through allowed travel automatically.");
@@ -439,10 +439,19 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         return target.idealTheta;
     }
 
-    /** Reset field-drive/aim heading without moving the robot's field position. */
-    static Pose2D withZeroHeading(Pose2D pose) {
-        return new Pose2D(DistanceUnit.MM, pose.getX(DistanceUnit.MM), pose.getY(DistanceUnit.MM),
-                AngleUnit.RADIANS, 0.0);
+    /** Driver reference affects joystick translation only; odometry and turret aim retain their field frame. */
+    static final class DriverHeading {
+        // Start in the red-side frame: forward stick points 90 degrees clockwise in the field.
+        private double offsetRadians = Math.PI / 2;
+
+        void reset(Pose2D pose) {
+            // Make the current robot direction driver-forward without changing its field pose.
+            offsetRadians = -pose.getHeading(AngleUnit.RADIANS);
+        }
+
+        double radians(Pose2D pose) {
+            return pose.getHeading(AngleUnit.RADIANS) + offsetRadians;
+        }
     }
 
     /** Fixed goal point in arena coordinates, measured in millimeters. */
@@ -592,7 +601,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                 + "raw_encoder_ticks,encoder_read_valid,reference_ticks,signed_ticks,reference_cw_deg,"
                 + "reference_established,starting_pose_confirmed,turret_cw_deg,target_cw_deg,error_deg,"
                 + "commanded_power,auto_requested,tracking_active,odometry_status,stop_requested,thread_interrupted,"
-                + "left_trigger,right_trigger,dpad_up,a_reset_heading,drive_forward,drive_right,drive_turn,"
+                + "left_trigger,right_trigger,dpad_up,a_reset_driver_heading,drive_forward,drive_right,drive_turn,"
                 + "turret_p,turret_i,turret_d,turret_f,min_power,max_power,tolerance_deg,"
                 + "turret_velocity_deg_s,motion_phase,start_power,start_pulse_s,coast_lookahead_s,"
                 + "flywheels_enabled,roller_power,blocker_open,"
@@ -701,7 +710,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         }
     }
 
-    /** Startup-only initialization; never reapplies the pose after driving or an A reset. */
+    /** Startup-only initialization; never reapplies the pose after driving. */
     static final class StartingPose {
         private boolean initialized;
 
