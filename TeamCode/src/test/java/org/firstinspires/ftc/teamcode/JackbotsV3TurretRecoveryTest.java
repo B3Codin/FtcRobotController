@@ -23,14 +23,16 @@ public final class JackbotsV3TurretRecoveryTest {
         double now = -0.02;
 
         Rig() {
-            turret.onStart(12345, 0, false, false);
+            turret.onStart(12345, 0, false, false, false);
+            // Recovery scenarios start after an explicit driver zero has bypassed homing.
+            turret.update(12345, 0, READY, 0, false, true, false, false, false, SETTINGS);
         }
 
         double step(double angle, double target, JackbotsTeleOpv3.OdometryHealth health,
                     boolean toggle, boolean left, boolean right) {
             now += 0.02;
             int ticks = 12345 + (int) Math.round(angle * TICKS_PER_DEGREE);
-            return turret.update(ticks, now, health, target, toggle, false, left, right, SETTINGS);
+            return turret.update(ticks, now, health, target, toggle, false, left, right, false, SETTINGS);
         }
 
         double track(double angle, double target) {
@@ -44,43 +46,45 @@ public final class JackbotsV3TurretRecoveryTest {
 
     private static void startupAndZeroing() {
         JackbotsTeleOpv3.TurretTracking turret = new JackbotsTeleOpv3.TurretTracking();
-        turret.onStart(12345, 0, true, true);
+        turret.onStart(12345, 0, true, false, false);
         expect(turret.angleDegrees() == 0, "START captures zero rather than the goal bearing");
-        expect(turret.update(12345, 0.02, READY, 45, true, true, false, false, SETTINGS) > 0,
-                "Buttons held through START do not toggle or re-zero; auto aims from zero");
+        expect(turret.update(12345, 0, READY, 45, true, true, false, false, false, SETTINGS) == 0,
+                "D-pad Down bypasses magnet homing with a manual zero");
+        expect(turret.update(12345, 0.02, READY, 45, true, true, false, false, false, SETTINGS) > 0,
+                "Held buttons do not toggle or re-zero; auto aims from the manual zero");
         int movedTicks = 12345 + (int) Math.round(10 * TICKS_PER_DEGREE);
-        turret.update(movedTicks, 0.04, READY, 45, true, true, false, false, SETTINGS);
+        turret.update(movedTicks, 0.04, READY, 45, true, true, false, false, false, SETTINGS);
         expect(Math.abs(turret.angleDegrees() - 10) < 0.01, "Held zero does not recapture the reference");
-        turret.onStart(movedTicks, 0.04, false, false);
+        turret.onStart(movedTicks, 0.04, false, false, false);
         expect(Math.abs(turret.angleDegrees() - 10) < 0.01, "Repeated START cannot change the reference");
 
-        turret.update(movedTicks, 0.06, READY, 45, false, false, false, false, SETTINGS);
-        expect(turret.update(movedTicks, 0.08, READY, 45, false, true, false, false, SETTINGS) == 0,
+        turret.update(movedTicks, 0.06, READY, 45, false, false, false, false, false, SETTINGS);
+        expect(turret.update(movedTicks, 0.08, READY, 45, false, true, false, false, false, SETTINGS) == 0,
                 "D-pad Down stops power for the reset sample");
         expect(turret.angleDegrees() == 0 && turret.controller.getVelocity() == 0,
                 "Reset zeroes both angle and old velocity history");
-        expect(turret.update(movedTicks, 0.10, READY, 45, false, true, false, false, SETTINGS) > 0,
+        expect(turret.update(movedTicks, 0.10, READY, 45, false, true, false, false, false, SETTINGS) > 0,
                 "Auto aim resumes from the new zero");
-        turret.update(movedTicks + 853, 0.12, READY, 45, false, true, false, false, SETTINGS);
+        turret.update(movedTicks + 853, 0.12, READY, 45, false, true, false, false, false, SETTINGS);
         expect(Math.abs(turret.angleDegrees() - 10) < 0.01, "Encoder movement uses the new zero while held");
 
-        turret.update(movedTicks, 0.14, READY, 45, false, false, true, false, SETTINGS);
-        expect(turret.update(movedTicks, 0.16, READY, 45, false, false, false, false, SETTINGS) == 0,
+        turret.update(movedTicks, 0.14, READY, 45, false, false, true, false, false, SETTINGS);
+        expect(turret.update(movedTicks, 0.16, READY, 45, false, false, false, false, false, SETTINGS) == 0,
                 "Manual input leaves auto off");
-        turret.update(movedTicks, 0.18, READY, 45, false, true, false, false, SETTINGS);
-        expect(turret.update(movedTicks, 0.20, READY, 45, false, false, false, false, SETTINGS) > 0,
+        turret.update(movedTicks, 0.18, READY, 45, false, true, false, false, false, SETTINGS);
+        expect(turret.update(movedTicks, 0.20, READY, 45, false, false, false, false, false, SETTINGS) > 0,
                 "D-pad Down restarts auto after manual control");
 
-        turret.update(movedTicks, 0.22, UNAVAILABLE, 45, false, false, false, false, SETTINGS);
+        turret.update(movedTicks, 0.22, UNAVAILABLE, 45, false, false, false, false, false, SETTINGS);
         expect(turret.state().contains("FAULT"), "Unavailable odometry still faults");
-        turret.update(movedTicks, 0.24, BAD_READ, Double.NaN, false, true, false, false, SETTINGS);
+        turret.update(movedTicks, 0.24, BAD_READ, Double.NaN, false, true, false, false, false, SETTINGS);
         expect(turret.angleDegrees() == 0 && !turret.state().contains("FAULT"),
                 "Explicit zero clears the previous fault without requiring a goal bearing");
-        expect(turret.update(movedTicks, 0.26, BAD_READ, Double.NaN, false, false, false, false, SETTINGS) == 0,
+        expect(turret.update(movedTicks, 0.26, BAD_READ, Double.NaN, false, false, false, false, false, SETTINGS) == 0,
                 "Reset does not bypass bad-read protection");
-        expect(turret.update(movedTicks, 0.28, READY, 45, false, false, false, false, SETTINGS) == 0,
+        expect(turret.update(movedTicks, 0.28, READY, 45, false, false, false, false, false, SETTINGS) == 0,
                 "First healthy sample still waits after reset");
-        expect(turret.update(movedTicks, 0.30, READY, 45, false, false, false, false, SETTINGS) > 0,
+        expect(turret.update(movedTicks, 0.30, READY, 45, false, false, false, false, false, SETTINGS) > 0,
                 "Second healthy sample resumes reset auto aim");
     }
 
