@@ -203,7 +203,7 @@ public class TeleBlueV4 extends LinearOpMode {
 
             telemetry.setMsTransmissionInterval(100);
             telemetry.addLine("Left stick: field-relative drive | Right stick X: turn");
-            telemetry.addLine("Drive starts with -90 degrees clockwise offset | A: zero driver heading");
+            telemetry.addLine("Drive starts with 90 degrees clockwise offset | A: zero driver heading");
             telemetry.addLine("LB: toggle intake | Hold RB: outtake");
             telemetry.addLine("LT/RT: manual turret | Both: stop/clear fault | D-pad Up: toggle auto aim");
             telemetry.addLine("D-pad Down: set current turret position to 0 degrees and restart auto aim");
@@ -444,7 +444,7 @@ public class TeleBlueV4 extends LinearOpMode {
         diagnosticGoal = goal;
 
         telemetry.addData("Field robot X / Y (mm)", "%.1f / %.1f", robotX, robotY);
-        telemetry.addData("Selected goal", goal == FieldGoal.blueBackGoal ? "Back" : "Front");
+        telemetry.addData("Selected goal", goal == FieldGoal.redBackGoal ? "Back" : "Front");
         telemetry.addData("Goal X / Y (mm)", "%.1f / %.1f", goal.xMm, goal.yMm);
         telemetry.addData("Turret pivot X / Y (mm)", "%.1f / %.1f", target.pivotX, target.pivotY);
         telemetry.addData("Turret desired angle (Degrees)", "%.2f", target.idealTheta);
@@ -453,8 +453,8 @@ public class TeleBlueV4 extends LinearOpMode {
 
     /** Driver reference affects joystick translation only; odometry and turret aim retain their field frame. */
     static final class DriverHeading {
-        // Start in the blue-side frame: forward stick points 90 degrees counterclockwise in the field.
-        private double offsetRadians = -Math.PI / 2;
+        // Start in the blue-side frame: forward stick points 90 degrees clockwise in the field.
+        private double offsetRadians = Math.PI / 2;
 
         void reset(Pose2D pose) {
             // Make the current robot direction driver-forward without changing its field pose.
@@ -476,7 +476,7 @@ public class TeleBlueV4 extends LinearOpMode {
 
         static FieldGoal forRobotX(double fieldXMM) {
             // Exactly on midfield still uses front, matching the original TeleOp.
-            return fieldXMM > GOAL_SWITCH_X_MM ? blueBackGoal : blueFrontGoal;
+            return fieldXMM > GOAL_SWITCH_X_MM ? redBackGoal : redFrontGoal;
         }
 
         final double xMm, yMm;

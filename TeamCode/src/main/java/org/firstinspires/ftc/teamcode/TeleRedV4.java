@@ -203,7 +203,7 @@ public class TeleRedV4 extends LinearOpMode {
 
             telemetry.setMsTransmissionInterval(100);
             telemetry.addLine("Left stick: field-relative drive | Right stick X: turn");
-            telemetry.addLine("Drive starts with 90 degrees clockwise offset | A: zero driver heading");
+            telemetry.addLine("Drive starts with -90 degrees clockwise offset | A: zero driver heading");
             telemetry.addLine("LB: toggle intake | Hold RB: outtake");
             telemetry.addLine("LT/RT: manual turret | Both: stop/clear fault | D-pad Up: toggle auto aim");
             telemetry.addLine("D-pad Down: set current turret position to 0 degrees and restart auto aim");
@@ -453,8 +453,8 @@ public class TeleRedV4 extends LinearOpMode {
 
     /** Driver reference affects joystick translation only; odometry and turret aim retain their field frame. */
     static final class DriverHeading {
-        // Start in the red-side frame: forward stick points 90 degrees clockwise in the field.
-        private double offsetRadians = Math.PI / 2;
+        // Start in the red-side frame: forward stick points 90 degrees counterclockwise in the field.
+        private double offsetRadians = -Math.PI / 2;
 
         void reset(Pose2D pose) {
             // Make the current robot direction driver-forward without changing its field pose.
