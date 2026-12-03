@@ -42,7 +42,7 @@ public class TeleRedV4 extends LinearOpMode {
     public static volatile double FLY_BACK_TARGET_RPM = -1875;
 
     // Same Expansion Hub port and gearing as TurretAimTest. Do not reset the
-    // shared motor channel: read its encoder directly and capture a software reference at START.
+    // shared motor channel: read it directly and restore/capture a software reference at START.
     private static final int TURRET_ENCODER_PORT = 0;
     static final double TURRET_LIMIT_DEGREES = 190.0;
 
@@ -122,6 +122,8 @@ public class TeleRedV4 extends LinearOpMode {
     private LynxModule turretEncoderHub, batteryVoltageHub;
     private final ElapsedTime pinpointStartupClock = new ElapsedTime();
     private final StartingPose startingPose = new StartingPose();
+    private AutoTeleopState savedAutoState;
+    private String handoffStatus = "No saved state; using default pose and straight-ahead turret zero";
     private final TurretTracking turret = new TurretTracking();
     private final ElapsedTime diagnosticClock = new ElapsedTime();
     private CsvLog diagnosticLog;
@@ -194,6 +196,7 @@ public class TeleRedV4 extends LinearOpMode {
             configureFlywheel(flyBack, FLY_BACK_MOTOR_MAX_RPM, FLY_BACK_MOTOR_GEARING, FLY_BACK_P);
             double frontTicksPerSecondPerRPM = flyFront.getMotorType().getTicksPerRev() / (60.0 * FLYWHEEL_RATIO);
             double backTicksPerSecondPerRPM = flyBack.getMotorType().getTicksPerRev() / (60.0 * FLYWHEEL_RATIO);
+            loadAutoState();
             configurePinpoint();
             configureTurretEncoder();
             ElapsedTime clock = new ElapsedTime();
@@ -217,8 +220,16 @@ public class TeleRedV4 extends LinearOpMode {
                 if (!sampleSensors()) return;
                 Pose2D pose = odo.getPosition();
                 telemetry.addLine("INIT: keep robot still until odometry calibration finishes.");
-                telemetry.addLine("Point turret straight ahead (0 degrees) before START.");
-                telemetry.addLine("START captures turret zero, then aims toward the goal at 0.3.");
+                telemetry.addData("Auto handoff", handoffStatus);
+                if (savedAutoState == null) {
+                    telemetry.addLine("Point turret straight ahead (0 degrees) before START.");
+                } else {
+                    telemetry.addData("Saved turret angle (Degrees)", "%.2f", savedAutoState.turretAngleDegrees);
+                    telemetry.addData("Saved state age (s)", "%.1f",
+                            (System.currentTimeMillis() - savedAutoState.savedAtMillis) / 1000.0);
+                    telemetry.addLine("Leave robot and turret at their autonomous ending positions.");
+                }
+                telemetry.addLine("START establishes the turret reference, then aims at the goal at 0.3.");
                 telemetry.addData("Odometry status", odo.getDeviceStatus());
                 telemetry.addData("Starting field pose applied", startingPose.initialized);
                 telemetry.addData("Distance (m) X", "%.3f", pose.getX(DistanceUnit.METER));
@@ -237,7 +248,8 @@ public class TeleRedV4 extends LinearOpMode {
             if (isStopRequested()) return;
             // Capture fresh pose/encoder samples together, never an old INIT encoder reading.
             if (!sampleSensors()) return;
-            turret.onStart(sampledTurretTicks, clock.seconds(), gamepad1.dpad_up, gamepad1.dpad_down);
+            turret.onStart(sampledTurretTicks, clock.seconds(), gamepad1.dpad_up, gamepad1.dpad_down,
+                    savedAutoState);
             calculateAndReportTurretTarget(odo.getPosition());
             diagnosticPhase = "ACTIVE";
             sampleShooterDiagnostics(frontTicksPerSecondPerRPM, backTicksPerSecondPerRPM);
@@ -271,7 +283,7 @@ public class TeleRedV4 extends LinearOpMode {
                 if (!startingPose.initialized) {
                     // Only field-relative drive/aim need the starting pose. Keep
                     // mechanism inputs and turret recovery available while waiting.
-                    telemetry.addLine("Keep robot still: waiting for starting field pose (198, -217.4 mm).");
+                    telemetry.addLine("Keep robot still: waiting for starting field pose.");
                 }
                 Pose2D pose = odo.getPosition();
                 boolean driverHeadingChanged = a && !previousA;
@@ -521,8 +533,7 @@ public class TeleRedV4 extends LinearOpMode {
         odo.update();
         if (startingPose.shouldApply(odo.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY,
                 pinpointStartupClock.seconds())) {
-            odo.setPosition(new Pose2D(DistanceUnit.MM, START_X_MM, START_Y_MM,
-                    AngleUnit.DEGREES, 0.0));
+            odo.setPosition(startingPose.pose());
             // setPosition writes the device; getPosition remains cached until update.
             odo.update();
             Pose2D readback = odo.getPosition();
@@ -713,6 +724,18 @@ public class TeleRedV4 extends LinearOpMode {
     /** Startup-only initialization; never reapplies the pose after driving. */
     static final class StartingPose {
         private boolean initialized;
+        private double xMm = START_X_MM, yMm = START_Y_MM, headingDegrees;
+
+        void restore(AutoTeleopState state) {
+            xMm = state.xMm;
+            yMm = state.yMm;
+            headingDegrees = state.headingDegrees;
+            initialized = false;
+        }
+
+        Pose2D pose() {
+            return new Pose2D(DistanceUnit.MM, xMm, yMm, AngleUnit.DEGREES, headingDegrees);
+        }
 
         boolean isInitialized() {
             return initialized;
@@ -725,8 +748,9 @@ public class TeleRedV4 extends LinearOpMode {
         }
 
         void confirm(boolean ready, double xMM, double yMM, double headingDegrees) {
-            initialized |= ready && Math.abs(xMM - START_X_MM) <= 1.0
-                    && Math.abs(yMM - START_Y_MM) <= 1.0 && Math.abs(headingDegrees) <= 0.5;
+            initialized |= ready && Math.abs(xMM - xMm) <= 1.0
+                    && Math.abs(yMM - yMm) <= 1.0
+                    && Math.abs(AngleUnit.normalizeDegrees(headingDegrees - this.headingDegrees)) <= 0.5;
         }
     }
 
@@ -764,25 +788,34 @@ public class TeleRedV4 extends LinearOpMode {
         private boolean previousToggle;
         private boolean previousZero;
 
-        /** Capture straight-ahead zero once, then start the initial goal movement. */
+        /** Restore the saved angle (or capture straight-ahead zero), then aim at the goal. */
         void onStart(int rawTicks, double now, boolean toggleHeld, boolean zeroHeld) {
+            onStart(rawTicks, now, toggleHeld, zeroHeld, null);
+        }
+
+        void onStart(int rawTicks, double now, boolean toggleHeld, boolean zeroHeld,
+                     AutoTeleopState savedState) {
             if (started) return;
             previousToggle = toggleHeld;
             previousZero = zeroHeld;
             started = true;
-            zeroReference(rawTicks, now);
-            referenceSource = "START straight-ahead zero";
+            setReference(rawTicks, savedState == null ? 0.0 : savedState.turretAngleDegrees, now);
+            referenceSource = savedState == null ? "START straight-ahead zero" : "AutoV1 saved angle";
             trackingRequested = true;
             startupGoalMove = true;
         }
 
         private void zeroReference(int rawTicks, double now) {
+            setReference(rawTicks, 0.0, now);
+        }
+
+        private void setReference(int rawTicks, double angleDegrees, double now) {
             referenceTicks = rawTicks;
-            referenceAngleDegrees = 0.0;
+            referenceAngleDegrees = angleDegrees;
             signedTicks = 0;
             referenceEstablished = true;
             trackingActive = false;
-            controller.rebase(0.0, 0, now);
+            controller.rebase(angleDegrees, 0, now);
         }
 
         double update(int rawTicks, double now, OdometryHealth odometry, double idealTheta,
@@ -834,7 +867,7 @@ public class TeleRedV4 extends LinearOpMode {
         }
 
         String state() {
-            if (!started) return "Point turret straight ahead; waiting for START";
+            if (!started) return "Waiting for START turret reference";
             if (!referenceEstablished) return "Turret zero not captured";
             return controller.getState();
         }
@@ -1241,6 +1274,19 @@ public class TeleRedV4 extends LinearOpMode {
         motor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         double ratedTicksPerSecond = maxRPM * type.getTicksPerRev() / 60.0;
         motor.setVelocityPIDFCoefficients(velocityP, 0.0, 0.0, 32767.0 / ratedTicksPerSecond);
+    }
+
+    private void loadAutoState() {
+        try {
+            AutoTeleopState.Loaded loaded = AutoTeleopState.load();
+            if (loaded != null) {
+                savedAutoState = loaded.state;
+                startingPose.restore(savedAutoState);
+                handoffStatus = "Loaded " + loaded.file.getAbsolutePath();
+            }
+        } catch (IOException | SecurityException e) {
+            handoffStatus = "Load failed; using defaults: " + e.getMessage();
+        }
     }
 
     private void configurePinpoint() {

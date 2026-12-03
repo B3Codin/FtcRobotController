@@ -26,6 +26,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
+import java.io.IOException;
 import java.util.List;
 
 @Configurable
@@ -58,6 +59,7 @@ public class AutoV1 extends LinearOpMode {
     private List<LynxModule> hubs;
     private LynxModule turretEncoderHub;
     private int turretZeroTicks;
+    private AutoTeleopState lastRobotState;
     private double shotTargetDegrees;
     // Compare against the exact RPMs commanded at START, even if Panels changes later.
     private double commandedFrontRpm, commandedBackRpm;
@@ -68,7 +70,7 @@ public class AutoV1 extends LinearOpMode {
     private final PoseFactory poseFactory = PoseFactory.degrees();
     private final Pose startPos = poseFactory.of(58.8, 7.8, 90);
     private final Pose leave = poseFactory.of(58.8, 20, 90);
-    private final Pose park = poseFactory.of(9.2408, 95.131, 90);
+    private final Pose park = poseFactory.of(9.11, 91.44, 90);
     private final Pose parkControl1 = poseFactory.of(5.8817, 59.0974, 0);
 
     // Same field origin, with +X forward/up-field and +Y left.
@@ -152,6 +154,7 @@ public class AutoV1 extends LinearOpMode {
             // Point the turret straight ahead before START, as in JackbotsTeleOpv3.
             clearBulkCaches();
             turretZeroTicks = readTurretTicks();
+            captureRobotState();
             commandedFrontRpm = FLY_FRONT_TARGET_RPM;
             commandedBackRpm = FLY_BACK_TARGET_RPM;
             flyFront.setVelocity(commandedFrontRpm * flyFront.getMotorType().getTicksPerRev() / 60.0);
@@ -162,6 +165,7 @@ public class AutoV1 extends LinearOpMode {
                 // The follower refreshes the shared Pinpoint localizer each loop.
                 clearBulkCaches();
                 follower.update();
+                captureRobotState();
                 Scheduler.execute();
                 reportPosition();
                 idle();
@@ -173,7 +177,11 @@ public class AutoV1 extends LinearOpMode {
                 try {
                     stopMechanisms();
                 } finally {
-                    follower.stop();
+                    try {
+                        follower.stop();
+                    } finally {
+                        saveRobotState();
+                    }
                 }
             }
         }
@@ -181,6 +189,30 @@ public class AutoV1 extends LinearOpMode {
 
     public Path leave() {
         return Paths.line(startPos, leave).linear(startPos, leave);
+    }
+
+    private void captureRobotState() {
+        if (isStopRequested() || odo.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY) return;
+        Pose pose = odometryPose();
+        if (!Double.isFinite(pose.x()) || !Double.isFinite(pose.y())
+                || !Double.isFinite(pose.heading())) return;
+        double turretAngle = ((long) readTurretTicks() - turretZeroTicks) / TURRET_TICKS_PER_DEGREE;
+        lastRobotState = new AutoTeleopState(pose.x(), pose.y(),
+                Math.toDegrees(pose.heading()), turretAngle);
+    }
+
+    /** Save at shutdown, including driver STOP; hardware reads may be interrupted by then. */
+    public void saveRobotState() {
+        if (lastRobotState == null) {
+            telemetry.addData("Auto handoff", "Not saved: no valid sample after START");
+        } else {
+            try {
+                telemetry.addData("Auto handoff saved", lastRobotState.save().getAbsolutePath());
+            } catch (IOException | SecurityException e) {
+                telemetry.addData("Auto handoff save failed", e.getMessage());
+            }
+        }
+        telemetry.update();
     }
 
     public Path park() {
