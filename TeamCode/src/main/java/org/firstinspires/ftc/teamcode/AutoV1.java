@@ -50,6 +50,7 @@ public class AutoV1 extends LinearOpMode {
     private static final double BLOCK_OPEN_POSITION = 0.4;
     // Same startup positions as TeleRedV4 and TeleBlueV4.
     private static final double FLOWER_UP_POSITION = 0.4;
+    private static final double FLOWER_DOWN_POSITION = 0.55;
     private static final double INTAKE_LEFT_DOWN_POSITION = 0.64;
     private static final double INTAKE_RIGHT_DOWN_POSITION = 0.46;
     // Matches V3: right roller reversed, negative power pulls balls inward.
@@ -85,11 +86,18 @@ public class AutoV1 extends LinearOpMode {
     private final Pose collectGardenSegment2Start = poseFactory.of(14.28, 9.0826, 180);
     private final Pose collectGardenSegment2End = poseFactory.of(14.28, 9.0826, 180);
     private final Pose shootPath = poseFactory.of(57.78, 122.8664, 270);
-    private final Pose shootPathControl1 = poseFactory.of(88.1742, 23.4018, 0);
+    private final Pose shootPathControl1 = poseFactory.of(77.6194, 2.2922, 0);
+    private final Pose shootPathControl2 = poseFactory.of(54.6485, 66.5961, 0);
     private final Pose shootPathSegment1Start = poseFactory.of(57.78, 122.8664, 180);
     private final Pose shootPathSegment1End = poseFactory.of(57.78, 122.8664, 90);
     private final Pose shootPathSegment2Start = poseFactory.of(57.78, 122.8664, 90);
-    private final Pose shootPathSegment2End = poseFactory.of(57.78, 122.8664, 270);
+    private final Pose shootPathSegment2End = poseFactory.of(57.78, 122.8664, 90);
+    private final Pose shootPathSegment3Start = poseFactory.of(57.78, 122.8664, 90);
+    private final Pose shootPathSegment3End = poseFactory.of(57.78, 122.8664, 270);
+    private final Pose collectFlower = poseFactory.of(47.4996, 130.7822, 90.8565);
+    private final Pose collectFlowerControl1 = poseFactory.of(47.8343, 108.3959, 0);
+    private final Pose shootPath0Start = poseFactory.of(47.4996, 130.7822, 90);
+    private final Pose shootPath0 = poseFactory.of(57.5468, 122.9356, 270);
     private final Pose park = poseFactory.of(13.24, 122.9692, 270);
 
     // Same field origin, with +X forward/up-field and +Y left.
@@ -105,6 +113,14 @@ public class AutoV1 extends LinearOpMode {
                 follow(follower, collectGarden()),
                 waitMs(500),
                 follow(follower, shootPath()),
+                shoot(),
+                instant(() -> {
+                    flowerServo.setPosition(FLOWER_DOWN_POSITION);
+                    setIntakePower(INTAKE_POWER);
+                }),
+                follow(follower, collectFlower()),
+                waitMs(500),
+                follow(follower, shootPath0()),
                 shoot(),
                 follow(follower, park())
         );
@@ -176,7 +192,7 @@ public class AutoV1 extends LinearOpMode {
             waitForStart();
             if (isStopRequested()) return;
 
-            // Move these servos only after START, then hold throughout autonomous.
+            // Set the servo startup positions only after START.
             flowerServo.setPosition(FLOWER_UP_POSITION);
             intakeLeft.setPosition(INTAKE_LEFT_DOWN_POSITION);
             intakeRight.setPosition(INTAKE_RIGHT_DOWN_POSITION);
@@ -231,10 +247,19 @@ public class AutoV1 extends LinearOpMode {
 
     // Separate name from shoot(), which operates the turret, flywheels and blocker.
     public Path shootPath() {
-        return Paths.curve(collectGarden, shootPathControl1, shootPath)
+        return Paths.curve(collectGarden, shootPathControl1, shootPathControl2, shootPath)
                 .heading(Interpolator.piecewise()
                         .until(0.3719, Interpolator.linear(shootPathSegment1Start, shootPathSegment1End))
-                        .until(1, Interpolator.linear(shootPathSegment2Start, shootPathSegment2End)));
+                        .until(0.8877, Interpolator.linear(shootPathSegment2Start, shootPathSegment2End))
+                        .until(1, Interpolator.linear(shootPathSegment3Start, shootPathSegment3End)));
+    }
+
+    public Path collectFlower() {
+        return Paths.curve(shootPath, collectFlowerControl1, collectFlower).tangent();
+    }
+
+    public Path shootPath0() {
+        return Paths.line(shootPath0Start, shootPath0).linear(shootPath0Start, shootPath0);
     }
 
     private void captureRobotState() {
@@ -262,7 +287,7 @@ public class AutoV1 extends LinearOpMode {
     }
 
     public Path park() {
-        return Paths.line(shootPath, park).constant(park);
+        return Paths.line(shootPath0, park).constant(park);
     }
 
     private Pose odometryPose() {

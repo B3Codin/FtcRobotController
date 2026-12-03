@@ -4,7 +4,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 
-/** Opposite driver offsets and shared red-goal geometry in the symmetric alliance-relative frame. */
+/** Shared +90 degree driver offsets and red-goal geometry in the symmetric alliance-relative frame. */
 public final class TeleV4AllianceTest {
     private static int checks;
 
@@ -23,7 +23,7 @@ public final class TeleV4AllianceTest {
             Pose2D pose = new Pose2D(DistanceUnit.MM, 2200, -1000, AngleUnit.DEGREES, heading);
             TeleRedV4.DriverHeading red = new TeleRedV4.DriverHeading();
             TeleBlueV4.DriverHeading blue = new TeleBlueV4.DriverHeading();
-            near(red.radians(pose), Math.toRadians(heading - 90), "Red starts with -90 degree driver offset");
+            near(red.radians(pose), Math.toRadians(heading + 90), "Red starts with +90 degree driver offset");
             near(blue.radians(pose), Math.toRadians(heading + 90), "Blue starts with +90 degree driver offset");
             double redAim = new TeleRedV4.TurretTarget(2200, -1000, pose.getHeading(AngleUnit.RADIANS)).idealTheta;
             double blueAim = new TeleBlueV4.TurretTarget(2200, -1000, pose.getHeading(AngleUnit.RADIANS)).idealTheta;
