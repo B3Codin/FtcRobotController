@@ -76,7 +76,7 @@ public class AutoV1 extends LinearOpMode {
     private final PoseFactory poseFactory = PoseFactory.degrees();
     private final Pose startPos = poseFactory.of(58.8, 7.8, 90);
     private final Pose leave = poseFactory.of(58.8, 20, 90);
-    private final Pose collectGarden = poseFactory.of(9.2755, 9.0826, 180);
+    private final Pose collectGarden = poseFactory.of(14.2755, 9.0826, 180);
     private final Pose collectGardenControl1 = poseFactory.of(52.1325, 17.6557, 0);
     private final Pose collectGardenControl2 = poseFactory.of(18.1496, 5.0456, 0);
     private final Pose collectGardenSegment1Start = poseFactory.of(9.2755, 9.0826, 90);
