@@ -68,6 +68,8 @@ public class AutoV1 extends LinearOpMode {
     private final PoseFactory poseFactory = PoseFactory.degrees();
     private final Pose startPos = poseFactory.of(58.8, 7.8, 90);
     private final Pose leave = poseFactory.of(58.8, 20, 90);
+    private final Pose park = poseFactory.of(9.2408, 95.131, 90);
+    private final Pose parkControl1 = poseFactory.of(5.8817, 59.0974, 0);
 
     // Same field origin, with +X forward/up-field and +Y left.
     // Pedro +Y becomes +X; Pedro +X becomes -Y.
@@ -75,7 +77,11 @@ public class AutoV1 extends LinearOpMode {
     private final double startYmm = -startPos.x() * MM_PER_INCH; // -1493.52 mm
 
     public Command autoRoutine() {
-        return sequential(follow(follower, leave()), shoot());
+        return sequential(
+                follow(follower, leave()),
+                shoot(),
+                follow(follower, park())
+        );
     }
 
     /** Aim once, wait for both flywheels, then feed for a timed blocker opening. */
@@ -175,6 +181,10 @@ public class AutoV1 extends LinearOpMode {
 
     public Path leave() {
         return Paths.line(startPos, leave).linear(startPos, leave);
+    }
+
+    public Path park() {
+        return Paths.curve(leave, parkControl1, park).constant(park);
     }
 
     private Pose odometryPose() {
