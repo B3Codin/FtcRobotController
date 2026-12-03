@@ -95,9 +95,9 @@ public class AutoV1 extends LinearOpMode {
     private final Pose shootPathSegment2End = poseFactory.of(57.78, 122.8664, 270);
     private final Pose shootPathSegment3Start = poseFactory.of(57.78, 122.8664, 270);
     private final Pose shootPathSegment3End = poseFactory.of(57.78, 122.8664, 270);
-    private final Pose collectFlower = poseFactory.of(47.2358, 126.1644, 91.9293);
+    private final Pose collectFlower = poseFactory.of(46.3122, 128.6712, 94.2932);
     private final Pose collectFlowerControl1 = poseFactory.of(47.8343, 108.3959, 0);
-    private final Pose shootPath0Start = poseFactory.of(47.2358, 126.1644, 90);
+    private final Pose shootPath0Start = poseFactory.of(46.3122, 128.6712, 90);
     private final Pose shootPath0 = poseFactory.of(57.5468, 122.9356, 270);
     private final Pose park = poseFactory.of(13.24, 122.9692, 270);
 
@@ -120,7 +120,7 @@ public class AutoV1 extends LinearOpMode {
                     setIntakePower(INTAKE_POWER);
                 }),
                 follow(follower, collectFlower()),
-                waitMs(500),
+                waitMs(1000),
                 follow(follower, shootPath0()),
                 shoot(),
                 instant(() -> flowerServo.setPosition(FLOWER_DOWN_POSITION)),
@@ -245,7 +245,8 @@ public class AutoV1 extends LinearOpMode {
         return Paths.curve(leave, collectGardenControl1, collectGardenControl2, collectGarden)
                 .heading(Interpolator.piecewise()
                         .until(0.7009, Interpolator.linear(collectGardenSegment1Start, collectGardenSegment1End))
-                        .until(1, Interpolator.linear(collectGardenSegment2Start, collectGardenSegment2End)));
+                        .until(1, Interpolator.linear(collectGardenSegment2Start, collectGardenSegment2End)))
+                .with(Constants.foresightConfig.maxPathSpeed.at(0.7));
     }
 
     // Separate name from shoot(), which operates the turret, flywheels and blocker.
