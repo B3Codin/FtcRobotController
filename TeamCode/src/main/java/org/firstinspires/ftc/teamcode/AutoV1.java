@@ -86,18 +86,18 @@ public class AutoV1 extends LinearOpMode {
     private final Pose collectGardenSegment2Start = poseFactory.of(13.28, 9.0826, 180);
     private final Pose collectGardenSegment2End = poseFactory.of(13.28, 9.0826, 180);
     private final Pose shootPath = poseFactory.of(57.78, 122.8664, 270);
-    private final Pose shootPathControl1 = poseFactory.of(76.0362, 3.3477, 0);
-    private final Pose shootPathControl2 = poseFactory.of(59.9259, 79.6576, 0);
-    private final Pose shootPathControl3 = poseFactory.of(55.3323, 100.415, 0);
+    private final Pose shootPathControl1 = poseFactory.of(75.1126, 21.1589, 0);
+    private final Pose shootPathControl2 = poseFactory.of(67.842, 79.7896, 0);
+    private final Pose shootPathControl3 = poseFactory.of(59.6862, 108.0672, 0);
     private final Pose shootPathSegment1Start = poseFactory.of(57.78, 122.8664, 180);
     private final Pose shootPathSegment1End = poseFactory.of(57.78, 122.8664, 90);
     private final Pose shootPathSegment2Start = poseFactory.of(57.78, 122.8664, 90);
     private final Pose shootPathSegment2End = poseFactory.of(57.78, 122.8664, 270);
     private final Pose shootPathSegment3Start = poseFactory.of(57.78, 122.8664, 270);
     private final Pose shootPathSegment3End = poseFactory.of(57.78, 122.8664, 270);
-    private final Pose collectFlower = poseFactory.of(47.4996, 130.7822, 90.8565);
+    private final Pose collectFlower = poseFactory.of(47.2358, 126.1644, 91.9293);
     private final Pose collectFlowerControl1 = poseFactory.of(47.8343, 108.3959, 0);
-    private final Pose shootPath0Start = poseFactory.of(47.4996, 130.7822, 90);
+    private final Pose shootPath0Start = poseFactory.of(47.2358, 126.1644, 90);
     private final Pose shootPath0 = poseFactory.of(57.5468, 122.9356, 270);
     private final Pose park = poseFactory.of(13.24, 122.9692, 270);
 
@@ -123,6 +123,8 @@ public class AutoV1 extends LinearOpMode {
                 waitMs(500),
                 follow(follower, shootPath0()),
                 shoot(),
+                instant(() -> flowerServo.setPosition(FLOWER_DOWN_POSITION)),
+                waitMs(500),
                 follow(follower, park())
         );
     }
