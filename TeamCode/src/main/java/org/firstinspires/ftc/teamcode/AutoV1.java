@@ -47,6 +47,10 @@ public class AutoV1 extends LinearOpMode {
     private static final double MM_PER_INCH = 25.4;
     private static final double BLOCK_CLOSED_POSITION = 0.1;
     private static final double BLOCK_OPEN_POSITION = 0.4;
+    // Same startup positions as TeleRedV4 and TeleBlueV4.
+    private static final double FLOWER_UP_POSITION = 0.4;
+    private static final double INTAKE_LEFT_DOWN_POSITION = 0.64;
+    private static final double INTAKE_RIGHT_DOWN_POSITION = 0.46;
     // Matches V3: right roller reversed, negative power pulls balls inward.
     private static final double INTAKE_POWER = -1.0;
     private static final int TURRET_ENCODER_PORT = 0;
@@ -55,7 +59,7 @@ public class AutoV1 extends LinearOpMode {
     private Follower follower;
     private DcMotor rollLeft, rollRight;
     private DcMotorEx flyFront, flyBack;
-    private Servo blockServo;
+    private Servo intakeLeft, intakeRight, blockServo, flowerServo;
     private CRServo leftTurretServo, rightTurretServo;
     private GoBildaPinpointDriver odo;
     private List<LynxModule> hubs;
@@ -302,11 +306,19 @@ public class AutoV1 extends LinearOpMode {
         rollRight = hardwareMap.get(DcMotor.class, "rollRight");
         flyFront = hardwareMap.get(DcMotorEx.class, "flyFront");
         flyBack = hardwareMap.get(DcMotorEx.class, "flyBack");
+        intakeLeft = hardwareMap.get(Servo.class, "intakeLeft");
+        intakeRight = hardwareMap.get(Servo.class, "intakeRight");
         blockServo = hardwareMap.get(Servo.class, "blockServo");
+        flowerServo = hardwareMap.get(Servo.class, "flowerServo");
         leftTurretServo = hardwareMap.get(CRServo.class, "leftTurretServo");
         rightTurretServo = hardwareMap.get(CRServo.class, "rightTurretServo");
         odo = hardwareMap.get(GoBildaPinpointDriver.class, Constants.localizerConfig.name.get());
         stopMechanisms();
+
+        // Positional servos hold these positions throughout autonomous.
+        flowerServo.setPosition(FLOWER_UP_POSITION);
+        intakeLeft.setPosition(INTAKE_LEFT_DOWN_POSITION);
+        intakeRight.setPosition(INTAKE_RIGHT_DOWN_POSITION);
 
         rollLeft.setDirection(DcMotor.Direction.FORWARD);
         rollRight.setDirection(DcMotor.Direction.REVERSE);
