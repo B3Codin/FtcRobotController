@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode;
 
 import static com.pedropathing.ivy.Scheduler.schedule;
 import static com.pedropathing.ivy.commands.Commands.instant;
+import static com.pedropathing.ivy.commands.Commands.waitMs;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 
@@ -89,7 +90,7 @@ public class AutoV1 extends LinearOpMode {
     private final Pose shootPathSegment1End = poseFactory.of(57.78, 122.8664, 90);
     private final Pose shootPathSegment2Start = poseFactory.of(57.78, 122.8664, 90);
     private final Pose shootPathSegment2End = poseFactory.of(57.78, 122.8664, 270);
-    private final Pose park = poseFactory.of(9.2408, 122.9692, 270);
+    private final Pose park = poseFactory.of(13.24, 122.9692, 270);
 
     // Same field origin, with +X forward/up-field and +Y left.
     // Pedro +Y becomes +X; Pedro +X becomes -Y.
@@ -102,6 +103,7 @@ public class AutoV1 extends LinearOpMode {
                 shoot(),
                 instant(() -> setIntakePower(INTAKE_POWER)),
                 follow(follower, collectGarden()),
+                waitMs(500),
                 follow(follower, shootPath()),
                 shoot(),
                 follow(follower, park())
