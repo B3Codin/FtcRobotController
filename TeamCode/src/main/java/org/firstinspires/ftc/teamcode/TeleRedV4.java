@@ -82,6 +82,8 @@ public class TeleRedV4 extends LinearOpMode {
     private static final double INTAKE_RIGHT_DOWN_POSITION = 0.46;
     private static final double BLOCK_CLOSED_POSITION = 0.1;
     private static final double BLOCK_OPEN_POSITION = 0.4;
+    private static final double FLOWER_UP_POSITION = 0.4;
+    private static final double FLOWER_DOWN_POSITION = 0.55;
 
     // Front: geared 1150 RPM goBILDA Yellow Jacket (nominally 5.2:1). Back: direct-drive 6000 RPM.
     private static final double FLY_FRONT_MOTOR_GEARING = 1.0 + 46.0 / 11.0;
@@ -115,7 +117,7 @@ public class TeleRedV4 extends LinearOpMode {
     private DcMotor frontLeft, frontRight, backLeft, backRight;
     private DcMotor rollLeft, rollRight;
     private DcMotorEx flyFront, flyBack;
-    private Servo intakeLeft, intakeRight, blockServo;
+    private Servo intakeLeft, intakeRight, blockServo, flowerServo;
     private CRServo leftTurretServo, rightTurretServo;
     private GoBildaPinpointDriver odo;
     private List<LynxModule> hubs;
@@ -157,6 +159,7 @@ public class TeleRedV4 extends LinearOpMode {
         intakeLeft = hardwareMap.get(Servo.class, "intakeLeft");
         intakeRight = hardwareMap.get(Servo.class, "intakeRight");
         blockServo = hardwareMap.get(Servo.class, "blockServo");
+        flowerServo = hardwareMap.get(Servo.class, "flowerServo");
         RevColorSensorV3 colorSensor = hardwareMap.get(RevColorSensorV3.class, "colorSensor");
         ServoImplEx[] indicators = {
                 hardwareMap.get(ServoImplEx.class, "LeftRGB"),
@@ -177,6 +180,7 @@ public class TeleRedV4 extends LinearOpMode {
             diagnosticLog = new CsvLog(new File(AppUtil.ROBOT_DATA_DIR, "turret-tracking-red-v4"));
             writeDiagnostics("OPEN", true);
             blockServo.setPosition(BLOCK_CLOSED_POSITION);
+            flowerServo.setPosition(FLOWER_UP_POSITION);
             colorSensor.setGain(COLOR_GAIN);
             for (ServoImplEx indicator : indicators) {
                 indicator.setDirection(Servo.Direction.FORWARD);
@@ -211,6 +215,7 @@ public class TeleRedV4 extends LinearOpMode {
             telemetry.addData("Right turret connection", rightTurretServo.getConnectionInfo());
             telemetry.addLine("X: toggle flywheels on/off | B: toggle intake up/down | Hold Y: open blocker");
             telemetry.addLine("Intake starts DOWN; intake uses full power, outtake uses half power.");
+            telemetry.addLine("D-pad Left: toggle flower up/down; flower starts UP.");
             telemetry.addLine(ColorConfirmation.REQUIRED_SECONDS + " seconds of color raises intake and turns RGBs green.");
             telemetry.addLine("Color lost: lower intake | B: manual intake toggle | Y: blocker only.");
             telemetry.addLine("LB/RB run rollers with the intake UP or DOWN. Held RB overrides intake.");
@@ -260,6 +265,9 @@ public class TeleRedV4 extends LinearOpMode {
 
             // A held while pressing START must be released/re-pressed to zero the driver heading.
             boolean previousA = gamepad1.a, previousX = false;
+            // A held D-pad Left at START must be released before the first flower toggle.
+            boolean previousFlowerToggle = gamepad1.dpad_left;
+            boolean flowerUp = true;
             DriverHeading driverHeading = new DriverHeading();
             boolean flywheelsEnabled = false;
             IntakeControl intake = new IntakeControl();
@@ -274,12 +282,17 @@ public class TeleRedV4 extends LinearOpMode {
                 boolean rightBumper = gamepad1.right_bumper;
                 boolean toggleTracking = gamepad1.dpad_up;
                 boolean zeroTurret = gamepad1.dpad_down;
+                boolean toggleFlower = gamepad1.dpad_left;
                 boolean leftTrigger = gamepad1.left_trigger > TURRET_TRIGGER_THRESHOLD;
                 boolean rightTrigger = gamepad1.right_trigger > TURRET_TRIGGER_THRESHOLD;
 
                 if (!sampleSensors()) return;
                 blockServo.setPosition(y ? BLOCK_OPEN_POSITION : BLOCK_CLOSED_POSITION);
                 diagnosticBlockerOpen = y;
+                if (toggleFlower && !previousFlowerToggle) {
+                    flowerUp = !flowerUp;
+                    flowerServo.setPosition(flowerUp ? FLOWER_UP_POSITION : FLOWER_DOWN_POSITION);
+                }
                 if (!startingPose.initialized) {
                     // Only field-relative drive/aim need the starting pose. Keep
                     // mechanism inputs and turret recovery available while waiting.
@@ -369,6 +382,7 @@ public class TeleRedV4 extends LinearOpMode {
                 telemetry.addData("Ball confirmed (" + ColorConfirmation.REQUIRED_SECONDS + " seconds)", intake.colorConfirmed);
                 telemetry.addData("Ball RGB (0-255, peak-scaled)", "R %d | G %d | B %d", red, green, blue);
                 telemetry.addData("Intake", intake.intakeUp ? "UP" : "DOWN");
+                telemetry.addData("Flower (D-pad Left)", flowerUp ? "UP" : "DOWN");
                 telemetry.addData("Auto intake raise", intake.autoRaiseArmed ? "Ready for next ball" : "Waiting for sensor to clear");
                 telemetry.addData("Intake rollers toggled on", rollers.intakeEnabled);
                 telemetry.addLine("LB: toggle intake rollers | Hold RB: outtake");
@@ -401,6 +415,7 @@ public class TeleRedV4 extends LinearOpMode {
 
                 previousA = a;
                 previousX = x;
+                previousFlowerToggle = toggleFlower;
                 idle();
             }
         } catch (RuntimeException failure) {
@@ -466,13 +481,12 @@ public class TeleRedV4 extends LinearOpMode {
         }
     }
 
-    /** Fixed goal point in arena coordinates, measured in millimeters. */
+    /** Goal points in the symmetric alliance-relative field frame, measured in millimeters. */
     static final class FieldGoal {
+        // Both alliances use the red coordinates; the blue starting frame is rotated with its side.
         // Front is the pair of dots nearest the bottom wall in the arena diagram.
         private static final FieldGoal redFrontGoal = new FieldGoal(1433.0, -1494.0);
         private static final FieldGoal redBackGoal = new FieldGoal(2241.0, -1500.0);
-        private static final FieldGoal blueFrontGoal = new FieldGoal(1432.0, -2173.0);
-        private static final FieldGoal blueBackGoal = new FieldGoal(2235.0, -2168.0);
 
         static FieldGoal forRobotX(double fieldXMM) {
             // Exactly on midfield still uses front, matching the original TeleOp.

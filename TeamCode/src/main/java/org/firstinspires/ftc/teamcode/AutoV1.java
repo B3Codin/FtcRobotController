@@ -97,7 +97,8 @@ public class AutoV1 extends LinearOpMode {
                 .setStart(() -> {
                     duration[0] = checkedDuration(AIM_TIME_SECONDS);
                     duration[1] = checkedDuration(BLOCKER_TIME_SECONDS);
-                    stopFeeding();
+                    // Keep the rollers running from START until the shot finishes.
+                    blockServo.setPosition(BLOCK_CLOSED_POSITION);
                     beginAim();
                     aimTimer.reset();
                 })
@@ -107,7 +108,7 @@ public class AutoV1 extends LinearOpMode {
 
         Command waitForFlywheels = Command.build()
                 .setStart(() -> {
-                    stopFeeding();
+                    blockServo.setPosition(BLOCK_CLOSED_POSITION);
                     readiness.reset();
                 })
                 .setDone(() -> readiness.update(clock.seconds(),
@@ -159,6 +160,7 @@ public class AutoV1 extends LinearOpMode {
             commandedBackRpm = FLY_BACK_TARGET_RPM;
             flyFront.setVelocity(commandedFrontRpm * flyFront.getMotorType().getTicksPerRev() / 60.0);
             flyBack.setVelocity(commandedBackRpm * flyBack.getMotorType().getTicksPerRev() / 60.0);
+            setIntakePower(INTAKE_POWER);
             schedule(autoRoutine());
 
             while (opModeIsActive()) {

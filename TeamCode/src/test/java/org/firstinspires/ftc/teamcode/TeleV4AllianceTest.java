@@ -4,7 +4,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 
-/** Alliance driver frames and target geometry for the two V4 TeleOps. */
+/** Opposite driver offsets and shared red-goal geometry in the symmetric alliance-relative frame. */
 public final class TeleV4AllianceTest {
     private static int checks;
 
@@ -60,8 +60,9 @@ public final class TeleV4AllianceTest {
                     near(red.goal.xMm, back ? 2241 : 1433, "Red selects the red goal X");
                     near(red.goal.yMm, back ? -1500 : -1494, "Red selects the red goal Y");
                     near(red.idealTheta, original.idealTheta, "Red keeps V3 aiming geometry");
-                    near(blue.goal.xMm, back ? 2235 : 1432, "Blue selects the blue goal X");
-                    near(blue.goal.yMm, back ? -2168 : -2173, "Blue selects the blue goal Y");
+                    near(blue.goal.xMm, back ? 2241 : 1433, "Blue uses the same red goal X in its rotated frame");
+                    near(blue.goal.yMm, back ? -1500 : -1494, "Blue uses the same red goal Y in its rotated frame");
+                    near(blue.idealTheta, red.idealTheta, "Matching alliance-relative poses give matching turret aim");
                     near(blue.pivotX, original.pivotX, "Blue preserves turret pivot X geometry");
                     near(blue.pivotY, original.pivotY, "Blue preserves turret pivot Y geometry");
                     double ray = radians - Math.toRadians(blue.idealTheta);
@@ -72,8 +73,8 @@ public final class TeleV4AllianceTest {
                 }
             }
         }
-        expect(Double.isNaN(new TeleBlueV4.TurretTarget(2283, -2168, 0).idealTheta),
-                "Coincident blue back-goal pivot does not produce an aim direction");
+        expect(Double.isNaN(new TeleBlueV4.TurretTarget(2289, -1500, 0).idealTheta),
+                "Coincident back-goal pivot in the blue frame does not produce an aim direction");
     }
 
     public static void main(String[] args) {
