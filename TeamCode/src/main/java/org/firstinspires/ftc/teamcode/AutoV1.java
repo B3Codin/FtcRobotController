@@ -76,17 +76,17 @@ public class AutoV1 extends LinearOpMode {
     private final PoseFactory poseFactory = PoseFactory.degrees();
     private final Pose startPos = poseFactory.of(58.8, 7.8, 90);
     private final Pose leave = poseFactory.of(58.8, 20, 90);
-    private final Pose collectGarden = poseFactory.of(14.2755, 9.0826, 180);
+    private final Pose collectGarden = poseFactory.of(14.28, 9.0826, 180);
     private final Pose collectGardenControl1 = poseFactory.of(52.1325, 17.6557, 0);
     private final Pose collectGardenControl2 = poseFactory.of(18.1496, 5.0456, 0);
-    private final Pose collectGardenSegment1Start = poseFactory.of(9.2755, 9.0826, 90);
-    private final Pose collectGardenSegment1End = poseFactory.of(9.2755, 9.0826, 180);
-    private final Pose collectGardenSegment2Start = poseFactory.of(9.2755, 9.0826, 180);
-    private final Pose collectGardenSegment2End = poseFactory.of(9.2755, 9.0826, 180);
-    private final Pose shootStart = poseFactory.of(9.2755, 9.0826, 180);
-    private final Pose shootPos = poseFactory.of(58.9638, 19.8254, 90);
-    private final Pose park = poseFactory.of(9.1089, 91.4368, 90);
-    private final Pose parkControl1 = poseFactory.of(10.6313, 57.3822, 0);
+    private final Pose collectGardenSegment1Start = poseFactory.of(14.28, 9.0826, 90);
+    private final Pose collectGardenSegment1End = poseFactory.of(14.28, 9.0826, 180);
+    private final Pose collectGardenSegment2Start = poseFactory.of(14.28, 9.0826, 180);
+    private final Pose collectGardenSegment2End = poseFactory.of(14.28, 9.0826, 180);
+    private final Pose shootPathStart = poseFactory.of(14.28, 9.0826, 180);
+    private final Pose shootPath = poseFactory.of(57.78, 122.8664, 270);
+    private final Pose shootPathControl1 = poseFactory.of(88.1742, 23.4018, 0);
+    private final Pose park = poseFactory.of(9.2408, 122.9692, 270);
 
     // Same field origin, with +X forward/up-field and +Y left.
     // Pedro +Y becomes +X; Pedro +X becomes -Y.
@@ -221,7 +221,7 @@ public class AutoV1 extends LinearOpMode {
 
     // Separate name from shoot(), which operates the turret, flywheels and blocker.
     public Path shootPath() {
-        return Paths.line(shootStart, shootPos).linear(shootStart, shootPos);
+        return Paths.curve(shootPathStart, shootPathControl1, shootPath).linear(shootPathStart, shootPath);
     }
 
     private void captureRobotState() {
@@ -249,7 +249,7 @@ public class AutoV1 extends LinearOpMode {
     }
 
     public Path park() {
-        return Paths.curve(shootPos, parkControl1, park).constant(park);
+        return Paths.line(shootPath, park).constant(park);
     }
 
     private Pose odometryPose() {
