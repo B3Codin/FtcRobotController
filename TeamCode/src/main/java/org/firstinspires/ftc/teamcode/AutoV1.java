@@ -34,7 +34,7 @@ import java.util.List;
 public class AutoV1 extends LinearOpMode {
     // Seconds; adjustable here or in Panels under AutoV1. Read once per shot.
     public static volatile double AIM_TIME_SECONDS = 0.5;
-    public static volatile double BLOCKER_TIME_SECONDS = 0.5;
+    public static volatile double BLOCKER_TIME_SECONDS = 1.0;
     public static volatile double FLY_FRONT_TARGET_RPM = -965;
     public static volatile double FLY_BACK_TARGET_RPM = -1875;
     // Both encoder speeds must stay within these RPM tolerances before opening.
