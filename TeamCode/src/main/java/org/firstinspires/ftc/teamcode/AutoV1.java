@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode;
 
 import static com.pedropathing.ivy.Scheduler.schedule;
+import static com.pedropathing.ivy.commands.Commands.instant;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 
@@ -12,6 +13,7 @@ import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
+import com.pedropathing.paths.interpolator.Interpolator;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
@@ -70,8 +72,17 @@ public class AutoV1 extends LinearOpMode {
     private final PoseFactory poseFactory = PoseFactory.degrees();
     private final Pose startPos = poseFactory.of(58.8, 7.8, 90);
     private final Pose leave = poseFactory.of(58.8, 20, 90);
-    private final Pose park = poseFactory.of(9.11, 91.44, 90);
-    private final Pose parkControl1 = poseFactory.of(5.8817, 59.0974, 0);
+    private final Pose collectGarden = poseFactory.of(9.2755, 9.0826, 180);
+    private final Pose collectGardenControl1 = poseFactory.of(52.1325, 17.6557, 0);
+    private final Pose collectGardenControl2 = poseFactory.of(18.1496, 5.0456, 0);
+    private final Pose collectGardenSegment1Start = poseFactory.of(9.2755, 9.0826, 90);
+    private final Pose collectGardenSegment1End = poseFactory.of(9.2755, 9.0826, 180);
+    private final Pose collectGardenSegment2Start = poseFactory.of(9.2755, 9.0826, 180);
+    private final Pose collectGardenSegment2End = poseFactory.of(9.2755, 9.0826, 180);
+    private final Pose shootStart = poseFactory.of(9.2755, 9.0826, 180);
+    private final Pose shootPos = poseFactory.of(58.9638, 19.8254, 90);
+    private final Pose park = poseFactory.of(9.1089, 91.4368, 90);
+    private final Pose parkControl1 = poseFactory.of(10.6313, 57.3822, 0);
 
     // Same field origin, with +X forward/up-field and +Y left.
     // Pedro +Y becomes +X; Pedro +X becomes -Y.
@@ -81,6 +92,10 @@ public class AutoV1 extends LinearOpMode {
     public Command autoRoutine() {
         return sequential(
                 follow(follower, leave()),
+                shoot(),
+                instant(() -> setIntakePower(INTAKE_POWER)),
+                follow(follower, collectGarden()),
+                follow(follower, shootPath()),
                 shoot(),
                 follow(follower, park())
         );
@@ -97,7 +112,7 @@ public class AutoV1 extends LinearOpMode {
                 .setStart(() -> {
                     duration[0] = checkedDuration(AIM_TIME_SECONDS);
                     duration[1] = checkedDuration(BLOCKER_TIME_SECONDS);
-                    // Keep the rollers running from START until the shot finishes.
+                    // Keep the rollers running while aiming and waiting for flywheel readiness.
                     blockServo.setPosition(BLOCK_CLOSED_POSITION);
                     beginAim();
                     aimTimer.reset();
@@ -193,6 +208,18 @@ public class AutoV1 extends LinearOpMode {
         return Paths.line(startPos, leave).linear(startPos, leave);
     }
 
+    public Path collectGarden() {
+        return Paths.curve(leave, collectGardenControl1, collectGardenControl2, collectGarden)
+                .heading(Interpolator.piecewise()
+                        .until(0.7009, Interpolator.linear(collectGardenSegment1Start, collectGardenSegment1End))
+                        .until(1, Interpolator.linear(collectGardenSegment2Start, collectGardenSegment2End)));
+    }
+
+    // Separate name from shoot(), which operates the turret, flywheels and blocker.
+    public Path shootPath() {
+        return Paths.line(shootStart, shootPos).linear(shootStart, shootPos);
+    }
+
     private void captureRobotState() {
         if (isStopRequested() || odo.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY) return;
         Pose pose = odometryPose();
@@ -218,7 +245,7 @@ public class AutoV1 extends LinearOpMode {
     }
 
     public Path park() {
-        return Paths.curve(leave, parkControl1, park).constant(park);
+        return Paths.curve(shootPos, parkControl1, park).constant(park);
     }
 
     private Pose odometryPose() {
