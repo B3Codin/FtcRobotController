@@ -1,0 +1,84 @@
+package org.firstinspires.ftc.teamcode;
+
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
+
+/** Alliance driver frames and target geometry for the two V4 TeleOps. */
+public final class TeleV4AllianceTest {
+    private static int checks;
+
+    private static void expect(boolean condition, String message) {
+        checks++;
+        if (!condition) throw new AssertionError(message);
+    }
+
+    private static void near(double actual, double expected, String message) {
+        expect(Math.abs(actual - expected) <= 1e-8,
+                message + ": expected " + expected + ", got " + actual);
+    }
+
+    private static void driverFrames() {
+        for (double heading : new double[] {-179, -90, 0, 37, 90, 179}) {
+            Pose2D pose = new Pose2D(DistanceUnit.MM, 2200, -1000, AngleUnit.DEGREES, heading);
+            TeleRedV4.DriverHeading red = new TeleRedV4.DriverHeading();
+            TeleBlueV4.DriverHeading blue = new TeleBlueV4.DriverHeading();
+            near(red.radians(pose), Math.toRadians(heading + 90), "Red starts with +90 degree driver offset");
+            near(blue.radians(pose), Math.toRadians(heading - 90), "Blue starts with -90 degree driver offset");
+            double redAim = new TeleRedV4.TurretTarget(2200, -1000, pose.getHeading(AngleUnit.RADIANS)).idealTheta;
+            double blueAim = new TeleBlueV4.TurretTarget(2200, -1000, pose.getHeading(AngleUnit.RADIANS)).idealTheta;
+            red.reset(pose);
+            blue.reset(pose);
+            near(red.radians(pose), 0, "A resets the red driver heading to zero");
+            near(blue.radians(pose), 0, "A resets the blue driver heading to zero");
+            near(pose.getHeading(AngleUnit.DEGREES), heading, "Driver reset preserves odometry heading");
+            near(pose.getX(DistanceUnit.MM), 2200, "Driver reset preserves X");
+            near(pose.getY(DistanceUnit.MM), -1000, "Driver reset preserves Y");
+            near(new TeleRedV4.TurretTarget(pose.getX(DistanceUnit.MM), pose.getY(DistanceUnit.MM),
+                    pose.getHeading(AngleUnit.RADIANS)).idealTheta, redAim, "Driver reset preserves red aim");
+            near(new TeleBlueV4.TurretTarget(pose.getX(DistanceUnit.MM), pose.getY(DistanceUnit.MM),
+                    pose.getHeading(AngleUnit.RADIANS)).idealTheta, blueAim, "Driver reset preserves blue aim");
+            Pose2D turned = new Pose2D(DistanceUnit.MM, 2200, -1000, AngleUnit.DEGREES, heading + 15);
+            near(Math.sin(red.radians(turned)), Math.sin(Math.toRadians(15)), "Red follows rotation after reset");
+            near(Math.sin(blue.radians(turned)), Math.sin(Math.toRadians(15)), "Blue follows rotation after reset");
+            red.reset(turned);
+            blue.reset(turned);
+            near(red.radians(turned), 0, "Each A press establishes a fresh red driver zero");
+            near(blue.radians(turned), 0, "Each A press establishes a fresh blue driver zero");
+        }
+    }
+
+    private static void allianceTargets() {
+        for (double x : new double[] {198, 1828.999, 1829, 1829.001, 2200, 1829, 198}) {
+            boolean back = x > 1829;
+            for (double y : new double[] {-217.4, -1000, -2100}) {
+                for (double heading : new double[] {-179, -90, 0, 42, 90, 179}) {
+                    double radians = Math.toRadians(heading);
+                    TeleRedV4.TurretTarget red = new TeleRedV4.TurretTarget(x, y, radians);
+                    TeleBlueV4.TurretTarget blue = new TeleBlueV4.TurretTarget(x, y, radians);
+                    JackbotsTeleOpv3.TurretTarget original = new JackbotsTeleOpv3.TurretTarget(x, y, radians);
+                    near(red.goal.xMm, back ? 2241 : 1433, "Red selects the red goal X");
+                    near(red.goal.yMm, back ? -1500 : -1494, "Red selects the red goal Y");
+                    near(red.idealTheta, original.idealTheta, "Red keeps V3 aiming geometry");
+                    near(blue.goal.xMm, back ? 2235 : 1432, "Blue selects the blue goal X");
+                    near(blue.goal.yMm, back ? -2168 : -2173, "Blue selects the blue goal Y");
+                    near(blue.pivotX, original.pivotX, "Blue preserves turret pivot X geometry");
+                    near(blue.pivotY, original.pivotY, "Blue preserves turret pivot Y geometry");
+                    double ray = radians - Math.toRadians(blue.idealTheta);
+                    double dx = blue.goal.xMm - blue.pivotX;
+                    double dy = blue.goal.yMm - blue.pivotY;
+                    near(Math.cos(ray) * dy - Math.sin(ray) * dx, 0, "Blue aim ray passes through its selected goal");
+                    expect(Math.cos(ray) * dx + Math.sin(ray) * dy > 0, "Blue aim points toward the goal");
+                }
+            }
+        }
+        expect(Double.isNaN(new TeleBlueV4.TurretTarget(2283, -2168, 0).idealTheta),
+                "Coincident blue back-goal pivot does not produce an aim direction");
+    }
+
+    public static void main(String[] args) {
+        driverFrames();
+        allianceTargets();
+        System.out.println("Passed " + checks + " V4 alliance checks.");
+    }
+}
