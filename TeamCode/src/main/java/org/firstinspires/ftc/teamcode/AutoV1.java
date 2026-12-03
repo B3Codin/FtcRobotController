@@ -78,21 +78,22 @@ public class AutoV1 extends LinearOpMode {
     private final PoseFactory poseFactory = PoseFactory.degrees();
     private final Pose startPos = poseFactory.of(58.8, 7.8, 90);
     private final Pose leave = poseFactory.of(58.8, 20, 90);
-    private final Pose collectGarden = poseFactory.of(14.28, 9.0826, 180);
+    private final Pose collectGarden = poseFactory.of(13.28, 9.0826, 180);
     private final Pose collectGardenControl1 = poseFactory.of(52.1325, 17.6557, 0);
     private final Pose collectGardenControl2 = poseFactory.of(18.1496, 5.0456, 0);
-    private final Pose collectGardenSegment1Start = poseFactory.of(14.28, 9.0826, 90);
-    private final Pose collectGardenSegment1End = poseFactory.of(14.28, 9.0826, 180);
-    private final Pose collectGardenSegment2Start = poseFactory.of(14.28, 9.0826, 180);
-    private final Pose collectGardenSegment2End = poseFactory.of(14.28, 9.0826, 180);
+    private final Pose collectGardenSegment1Start = poseFactory.of(13.28, 9.0826, 90);
+    private final Pose collectGardenSegment1End = poseFactory.of(13.28, 9.0826, 180);
+    private final Pose collectGardenSegment2Start = poseFactory.of(13.28, 9.0826, 180);
+    private final Pose collectGardenSegment2End = poseFactory.of(13.28, 9.0826, 180);
     private final Pose shootPath = poseFactory.of(57.78, 122.8664, 270);
-    private final Pose shootPathControl1 = poseFactory.of(77.6194, 2.2922, 0);
-    private final Pose shootPathControl2 = poseFactory.of(54.6485, 66.5961, 0);
+    private final Pose shootPathControl1 = poseFactory.of(76.0362, 3.3477, 0);
+    private final Pose shootPathControl2 = poseFactory.of(59.9259, 79.6576, 0);
+    private final Pose shootPathControl3 = poseFactory.of(55.3323, 100.415, 0);
     private final Pose shootPathSegment1Start = poseFactory.of(57.78, 122.8664, 180);
     private final Pose shootPathSegment1End = poseFactory.of(57.78, 122.8664, 90);
     private final Pose shootPathSegment2Start = poseFactory.of(57.78, 122.8664, 90);
-    private final Pose shootPathSegment2End = poseFactory.of(57.78, 122.8664, 90);
-    private final Pose shootPathSegment3Start = poseFactory.of(57.78, 122.8664, 90);
+    private final Pose shootPathSegment2End = poseFactory.of(57.78, 122.8664, 270);
+    private final Pose shootPathSegment3Start = poseFactory.of(57.78, 122.8664, 270);
     private final Pose shootPathSegment3End = poseFactory.of(57.78, 122.8664, 270);
     private final Pose collectFlower = poseFactory.of(47.4996, 130.7822, 90.8565);
     private final Pose collectFlowerControl1 = poseFactory.of(47.8343, 108.3959, 0);
@@ -247,10 +248,10 @@ public class AutoV1 extends LinearOpMode {
 
     // Separate name from shoot(), which operates the turret, flywheels and blocker.
     public Path shootPath() {
-        return Paths.curve(collectGarden, shootPathControl1, shootPathControl2, shootPath)
+        return Paths.curve(collectGarden, shootPathControl1, shootPathControl2, shootPathControl3, shootPath)
                 .heading(Interpolator.piecewise()
-                        .until(0.3719, Interpolator.linear(shootPathSegment1Start, shootPathSegment1End))
-                        .until(0.8877, Interpolator.linear(shootPathSegment2Start, shootPathSegment2End))
+                        .until(0.2642, Interpolator.linear(shootPathSegment1Start, shootPathSegment1End))
+                        .until(0.3519, Interpolator.linear(shootPathSegment2Start, shootPathSegment2End))
                         .until(1, Interpolator.linear(shootPathSegment3Start, shootPathSegment3End)));
     }
 
