@@ -83,9 +83,12 @@ public class AutoV1 extends LinearOpMode {
     private final Pose collectGardenSegment1End = poseFactory.of(14.28, 9.0826, 180);
     private final Pose collectGardenSegment2Start = poseFactory.of(14.28, 9.0826, 180);
     private final Pose collectGardenSegment2End = poseFactory.of(14.28, 9.0826, 180);
-    private final Pose shootPathStart = poseFactory.of(14.28, 9.0826, 180);
     private final Pose shootPath = poseFactory.of(57.78, 122.8664, 270);
     private final Pose shootPathControl1 = poseFactory.of(88.1742, 23.4018, 0);
+    private final Pose shootPathSegment1Start = poseFactory.of(57.78, 122.8664, 180);
+    private final Pose shootPathSegment1End = poseFactory.of(57.78, 122.8664, 90);
+    private final Pose shootPathSegment2Start = poseFactory.of(57.78, 122.8664, 90);
+    private final Pose shootPathSegment2End = poseFactory.of(57.78, 122.8664, 270);
     private final Pose park = poseFactory.of(9.2408, 122.9692, 270);
 
     // Same field origin, with +X forward/up-field and +Y left.
@@ -171,6 +174,11 @@ public class AutoV1 extends LinearOpMode {
             waitForStart();
             if (isStopRequested()) return;
 
+            // Move these servos only after START, then hold throughout autonomous.
+            flowerServo.setPosition(FLOWER_UP_POSITION);
+            intakeLeft.setPosition(INTAKE_LEFT_DOWN_POSITION);
+            intakeRight.setPosition(INTAKE_RIGHT_DOWN_POSITION);
+
             // Point the turret straight ahead before START, as in JackbotsTeleOpv3.
             clearBulkCaches();
             turretZeroTicks = readTurretTicks();
@@ -221,7 +229,10 @@ public class AutoV1 extends LinearOpMode {
 
     // Separate name from shoot(), which operates the turret, flywheels and blocker.
     public Path shootPath() {
-        return Paths.curve(shootPathStart, shootPathControl1, shootPath).linear(shootPathStart, shootPath);
+        return Paths.curve(collectGarden, shootPathControl1, shootPath)
+                .heading(Interpolator.piecewise()
+                        .until(0.3719, Interpolator.linear(shootPathSegment1Start, shootPathSegment1End))
+                        .until(1, Interpolator.linear(shootPathSegment2Start, shootPathSegment2End)));
     }
 
     private void captureRobotState() {
@@ -314,11 +325,6 @@ public class AutoV1 extends LinearOpMode {
         rightTurretServo = hardwareMap.get(CRServo.class, "rightTurretServo");
         odo = hardwareMap.get(GoBildaPinpointDriver.class, Constants.localizerConfig.name.get());
         stopMechanisms();
-
-        // Positional servos hold these positions throughout autonomous.
-        flowerServo.setPosition(FLOWER_UP_POSITION);
-        intakeLeft.setPosition(INTAKE_LEFT_DOWN_POSITION);
-        intakeRight.setPosition(INTAKE_RIGHT_DOWN_POSITION);
 
         rollLeft.setDirection(DcMotor.Direction.FORWARD);
         rollRight.setDirection(DcMotor.Direction.REVERSE);
