@@ -86,7 +86,7 @@ public class AutoV1 extends LinearOpMode {
     private final Pose collectGardenSegment2Start = poseFactory.of(13.28, 9.0826, 180);
     private final Pose collectGardenSegment2End = poseFactory.of(13.28, 9.0826, 180);
     private final Pose shootPath = poseFactory.of(57.78, 122.8664, 270);
-    private final Pose shootPathControl1 = poseFactory.of(75.1126, 21.1589, 0);
+    private final Pose shootPathControl1 = poseFactory.of(74.8487, 17.0689, 0);
     private final Pose shootPathControl2 = poseFactory.of(67.842, 79.7896, 0);
     private final Pose shootPathControl3 = poseFactory.of(59.6862, 108.0672, 0);
     private final Pose shootPathSegment1Start = poseFactory.of(57.78, 122.8664, 180);
@@ -95,9 +95,13 @@ public class AutoV1 extends LinearOpMode {
     private final Pose shootPathSegment2End = poseFactory.of(57.78, 122.8664, 270);
     private final Pose shootPathSegment3Start = poseFactory.of(57.78, 122.8664, 270);
     private final Pose shootPathSegment3End = poseFactory.of(57.78, 122.8664, 270);
-    private final Pose collectFlower = poseFactory.of(46.3122, 128.6712, 94.2932);
-    private final Pose collectFlowerControl1 = poseFactory.of(47.8343, 108.3959, 0);
-    private final Pose shootPath0Start = poseFactory.of(46.3122, 128.6712, 90);
+    private final Pose collectFlower = poseFactory.of(48.9509, 130.3864, 90);
+    private final Pose collectFlowerControl1 = poseFactory.of(47.1544, 103.2097, 0);
+    private final Pose collectFlowerSegment1Start = poseFactory.of(48.9509, 130.3864, 270);
+    private final Pose collectFlowerSegment1End = poseFactory.of(48.9509, 130.3864, 90);
+    private final Pose collectFlowerSegment2Start = poseFactory.of(48.9509, 130.3864, 90);
+    private final Pose collectFlowerSegment2End = poseFactory.of(48.9509, 130.3864, 90);
+    private final Pose shootPath0Start = poseFactory.of(48.9509, 130.3864, 90);
     private final Pose shootPath0 = poseFactory.of(57.5468, 122.9356, 270);
     private final Pose park = poseFactory.of(13.24, 122.9692, 270);
 
@@ -253,13 +257,16 @@ public class AutoV1 extends LinearOpMode {
     public Path shootPath() {
         return Paths.curve(collectGarden, shootPathControl1, shootPathControl2, shootPathControl3, shootPath)
                 .heading(Interpolator.piecewise()
-                        .until(0.2642, Interpolator.linear(shootPathSegment1Start, shootPathSegment1End))
+                        .until(0.2197, Interpolator.linear(shootPathSegment1Start, shootPathSegment1End))
                         .until(0.3519, Interpolator.linear(shootPathSegment2Start, shootPathSegment2End))
                         .until(1, Interpolator.linear(shootPathSegment3Start, shootPathSegment3End)));
     }
 
     public Path collectFlower() {
-        return Paths.curve(shootPath, collectFlowerControl1, collectFlower).tangent();
+        return Paths.curve(shootPath, collectFlowerControl1, collectFlower)
+                .heading(Interpolator.piecewise()
+                        .until(0.7707, Interpolator.linear(collectFlowerSegment1Start, collectFlowerSegment1End))
+                        .until(1, Interpolator.linear(collectFlowerSegment2Start, collectFlowerSegment2End)));
     }
 
     public Path shootPath0() {
