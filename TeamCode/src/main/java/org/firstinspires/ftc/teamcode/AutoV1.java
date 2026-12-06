@@ -124,7 +124,7 @@ public class AutoV1 extends LinearOpMode {
                     setIntakePower(INTAKE_POWER);
                 }),
                 follow(follower, collectFlower()),
-                waitMs(1000),
+                waitMs(3000),
                 follow(follower, shootPath0()),
                 shoot(),
                 instant(() -> flowerServo.setPosition(FLOWER_DOWN_POSITION)),
@@ -250,7 +250,7 @@ public class AutoV1 extends LinearOpMode {
                 .heading(Interpolator.piecewise()
                         .until(0.7009, Interpolator.linear(collectGardenSegment1Start, collectGardenSegment1End))
                         .until(1, Interpolator.linear(collectGardenSegment2Start, collectGardenSegment2End)))
-                .with(Constants.foresightConfig.maxPathSpeed.at(0.7));
+                .with(Constants.foresightConfig.maxPathSpeed.at(0.5));
     }
 
     // Separate name from shoot(), which operates the turret, flywheels and blocker.
