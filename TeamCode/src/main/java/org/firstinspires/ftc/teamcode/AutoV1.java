@@ -5,6 +5,7 @@ import static com.pedropathing.ivy.commands.Commands.instant;
 import static com.pedropathing.ivy.commands.Commands.waitMs;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
+import static org.firstinspires.ftc.teamcode.AutoCollection.followAndCollect;
 
 import com.bylazar.configurables.annotations.Configurable;
 import com.pedropathing.api.Paths;
@@ -49,12 +50,15 @@ public class AutoV1 extends LinearOpMode {
     private static final double BLOCK_CLOSED_POSITION = 0.1;
     private static final double BLOCK_OPEN_POSITION = 0.4;
     // Same startup positions as TeleRedV4 and TeleBlueV4.
-    private static final double FLOWER_UP_POSITION = 0.4;
-    private static final double FLOWER_DOWN_POSITION = 0.55;
+    private static final double FLOWER_UP_POSITION = 0.63;
+    private static final double FLOWER_DOWN_POSITION = 0.52;
     private static final double INTAKE_LEFT_DOWN_POSITION = 0.64;
     private static final double INTAKE_RIGHT_DOWN_POSITION = 0.46;
     // Matches V3: right roller reversed, negative power pulls balls inward.
     private static final double INTAKE_POWER = -1.0;
+    // Collection windows start on arrival, including contact near the endpoint.
+    private static final double GARDEN_COLLECTION_SECONDS = 0.5;
+    private static final double FLOWER_COLLECTION_SECONDS = 3.0;
     private static final int TURRET_ENCODER_PORT = 0;
     private static final double TURRET_TICKS_PER_DEGREE = 8192.0 * (90.0 / 24.0) / 360.0;
 
@@ -95,36 +99,37 @@ public class AutoV1 extends LinearOpMode {
     private final Pose shootPathSegment2End = poseFactory.of(57.78, 122.8664, 270);
     private final Pose shootPathSegment3Start = poseFactory.of(57.78, 122.8664, 270);
     private final Pose shootPathSegment3End = poseFactory.of(57.78, 122.8664, 270);
-    private final Pose collectFlower = poseFactory.of(48.9509, 127.3864, 90);
+    private final Pose collectFlower = poseFactory.of(48.9509, 127.39, 90);
     private final Pose collectFlowerControl1 = poseFactory.of(47.1544, 103.2097, 0);
-    private final Pose collectFlowerSegment1Start = poseFactory.of(48.9509, 130.3864, 270);
-    private final Pose collectFlowerSegment1End = poseFactory.of(48.9509, 130.3864, 90);
-    private final Pose collectFlowerSegment2Start = poseFactory.of(48.9509, 130.3864, 90);
-    private final Pose collectFlowerSegment2End = poseFactory.of(48.9509, 130.3864, 90);
-    private final Pose shootPath0Start = poseFactory.of(48.9509, 130.3864, 90);
+    private final Pose collectFlowerSegment1Start = poseFactory.of(48.9509, 127.39, 270);
+    private final Pose collectFlowerSegment1End = poseFactory.of(48.9509, 127.39, 90);
+    private final Pose collectFlowerSegment2Start = poseFactory.of(48.9509, 127.39, 90);
+    private final Pose collectFlowerSegment2End = poseFactory.of(48.9509, 127.39, 90);
+    private final Pose shootPath0Start = poseFactory.of(48.9509, 127.39, 90);
     private final Pose shootPath0 = poseFactory.of(57.5468, 122.9356, 270);
+    private final Pose shootPath0Control1 = poseFactory.of(50.2695, 113.4867, 0);
     private final Pose park = poseFactory.of(13.24, 122.9692, 270);
 
-    // Same field origin, with +X forward/up-field and +Y left.
+    // Add TeleOp's arena offsets to the existing autonomous starting offsets.
     // Pedro +Y becomes +X; Pedro +X becomes -Y.
-    private final double startXmm = startPos.y() * MM_PER_INCH;  // 198.12 mm
-    private final double startYmm = -startPos.x() * MM_PER_INCH; // -1493.52 mm
+    private final double startXmm = startPos.y() * MM_PER_INCH
+            + JackbotsTeleOpv3.START_X_MM; // 396.12 mm
+    private final double startYmm = -startPos.x() * MM_PER_INCH
+            + JackbotsTeleOpv3.START_Y_MM; // -1710.92 mm
 
     public Command autoRoutine() {
         return sequential(
                 follow(follower, leave()),
                 shoot(),
                 instant(() -> setIntakePower(INTAKE_POWER)),
-                follow(follower, collectGarden()),
-                waitMs(500),
+                followAndCollect(follower, collectGarden(), GARDEN_COLLECTION_SECONDS),
                 follow(follower, shootPath()),
                 shoot(),
                 instant(() -> {
                     flowerServo.setPosition(FLOWER_DOWN_POSITION);
                     setIntakePower(INTAKE_POWER);
                 }),
-                follow(follower, collectFlower()),
-                waitMs(3000),
+                followAndCollect(follower, collectFlower(), FLOWER_COLLECTION_SECONDS),
                 follow(follower, shootPath0()),
                 shoot(),
                 instant(() -> flowerServo.setPosition(FLOWER_DOWN_POSITION)),
@@ -270,7 +275,8 @@ public class AutoV1 extends LinearOpMode {
     }
 
     public Path shootPath0() {
-        return Paths.line(shootPath0Start, shootPath0).linear(shootPath0Start, shootPath0);
+        return Paths.curve(shootPath0Start, shootPath0Control1, shootPath0)
+                .linear(shootPath0Start, shootPath0);
     }
 
     private void captureRobotState() {

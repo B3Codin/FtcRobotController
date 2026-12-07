@@ -77,9 +77,37 @@ public final class TeleV4AllianceTest {
                 "Coincident back-goal pivot in the blue frame does not produce an aim direction");
     }
 
+    private static void opponentBalls() {
+        float[] hsv = new float[3];
+        BallColor red = BallColor.classify(true, 255, 63, 42, hsv);
+        BallColor blue = BallColor.classify(true, 29, 35, 255, hsv);
+        expect(red == TeleBlueV4.OPPONENT_COLOR && blue == TeleRedV4.OPPONENT_COLOR,
+                "Each TeleOp rejects the opposing color");
+        expect(BallColor.classify(true, 255, 235, 15, hsv) == BallColor.YELLOW,
+                "Yellow is accepted on both alliances");
+        expect(BallColor.classify(false, 255, 0, 0, hsv) == BallColor.UNKNOWN,
+                "Weak signals do not trigger rejection even after scaling");
+        expect(BallColor.closestHue(345) == BallColor.RED && BallColor.closestHue(215) == BallColor.BLUE,
+                "Hue fallback recognizes red wraparound and blue");
+        expect(BallColor.closestHue(125) == BallColor.UNKNOWN, "Unmatched hue stays unknown");
+
+        BallRejection rejection = new BallRejection();
+        near(rejection.rollerPower(false, 0, -1, 0.5), -1, "Normal intake while clear");
+        near(rejection.rollerPower(true, 1, -1, 0.5), 0.5, "Reverse on the first opponent sample");
+        near(rejection.rollerPower(false, 1.1, -1, 0.5), -1, "Early clearance immediately restores intake");
+        near(rejection.rollerPower(true, 2, 0, 0.5), 0.5, "A new ball starts a fresh outtake even from idle");
+        near(rejection.rollerPower(true, 2.499, -1, 0.5), 0.5, "Reject through the collection window");
+        near(rejection.rollerPower(true, 2.5, -1, 0.5), 0, "At half a second stop without pulling the ball in");
+        near(rejection.rollerPower(true, 10, -1, 0.5), 0, "Persistent color cannot restart the timer");
+        near(rejection.rollerPower(true, 11, 0.5, 0.5), 0.5, "Held manual outtake remains available");
+        near(rejection.rollerPower(false, 12, 0, 0.5), 0, "Clearing restores the current driver command");
+        near(rejection.rollerPower(true, 13, -1, 0.5), 0.5, "Clearance rearms rejection after timeout");
+    }
+
     public static void main(String[] args) {
         driverFrames();
         allianceTargets();
+        opponentBalls();
         System.out.println("Passed " + checks + " V4 alliance checks.");
     }
 }

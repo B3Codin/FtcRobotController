@@ -11,7 +11,7 @@ public class servoTest extends LinearOpMode {
 
     @Override
     public void runOpMode() {
-        Servo servo = hardwareMap.get(Servo.class, "flowerServo");
+        Servo servo = hardwareMap.get(Servo.class, "intakeRight");
         // This is the last commanded position, not a physical position measurement.
         // If no command is available, use 0.5 as the adjustment starting point.
         // Do not move the servo until the driver presses D-pad up/down.

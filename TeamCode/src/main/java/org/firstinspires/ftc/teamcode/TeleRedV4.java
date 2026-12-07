@@ -82,8 +82,8 @@ public class TeleRedV4 extends LinearOpMode {
     private static final double INTAKE_RIGHT_DOWN_POSITION = 0.46;
     private static final double BLOCK_CLOSED_POSITION = 0.1;
     private static final double BLOCK_OPEN_POSITION = 0.4;
-    private static final double FLOWER_UP_POSITION = 0.4;
-    private static final double FLOWER_DOWN_POSITION = 0.55;
+    private static final double FLOWER_UP_POSITION = 0.63;
+    private static final double FLOWER_DOWN_POSITION = 0.52;
 
     // Front: geared 1150 RPM goBILDA Yellow Jacket (nominally 5.2:1). Back: direct-drive 6000 RPM.
     private static final double FLY_FRONT_MOTOR_GEARING = 1.0 + 46.0 / 11.0;
@@ -103,6 +103,7 @@ public class TeleRedV4 extends LinearOpMode {
     // Matches the tested direction in RollerTest; the right motor is reversed.
     private static final double INTAKE_ROLLER_POWER = -1.0;
     private static final double OUTTAKE_ROLLER_POWER = 0.5;
+    static final BallColor OPPONENT_COLOR = BallColor.BLUE;
     // Triggers act as buttons for manual turret control.
     private static final double TURRET_TRIGGER_THRESHOLD = 0.10;
     // ColorSenseTest calibration, applied to every hue.
@@ -216,7 +217,8 @@ public class TeleRedV4 extends LinearOpMode {
             telemetry.addLine("X: toggle flywheels on/off | B: toggle intake up/down | Hold Y: open blocker");
             telemetry.addLine("Intake starts DOWN; intake uses full power, outtake uses half power.");
             telemetry.addLine("D-pad Left: toggle flower up/down; flower starts UP.");
-            telemetry.addLine(ColorConfirmation.REQUIRED_SECONDS + " seconds of color raises intake and turns RGBs green.");
+            telemetry.addLine("Opponent blue balls trigger up to 0.5 seconds of outtake.");
+            telemetry.addLine("Other colors raise the intake after " + ColorConfirmation.REQUIRED_SECONDS + " seconds.");
             telemetry.addLine("Color lost: lower intake | B: manual intake toggle | Y: blocker only.");
             telemetry.addLine("LB/RB run rollers with the intake UP or DOWN. Held RB overrides intake.");
             telemetry.addLine("Keep robot still during INIT for odometry calibration.");
@@ -271,6 +273,8 @@ public class TeleRedV4 extends LinearOpMode {
             DriverHeading driverHeading = new DriverHeading();
             boolean flywheelsEnabled = false;
             IntakeControl intake = new IntakeControl();
+            BallRejection rejection = new BallRejection();
+            float[] hsv = new float[3];
             RollerControl rollers = new RollerControl(gamepad1.left_bumper);
 
             while (opModeIsActive()) {
@@ -323,13 +327,17 @@ public class TeleRedV4 extends LinearOpMode {
                 int green = scaleColorChannel(colors.green, peak);
                 int blue = scaleColorChannel(colors.blue, peak);
                 boolean colorDetected = detectsColor(colors);
-                intake.update(colorDetected, clock.seconds(), b);
+                BallColor ballColor = BallColor.classify(colorDetected, red, green, blue, hsv);
+                boolean opponentDetected = ballColor == OPPONENT_COLOR;
+                double ballSampleTime = clock.seconds();
+                intake.update(colorDetected && !opponentDetected, ballSampleTime, b);
                 double indicatorPosition = intake.colorConfirmed ? RGB_GREEN : RGB_PURPLE;
                 for (ServoImplEx indicator : indicators) {
                     indicator.setPosition(indicatorPosition);
                 }
 
-                double rollerPower = rollers.update(leftBumper, rightBumper);
+                double rollerPower = rejection.rollerPower(opponentDetected, ballSampleTime,
+                        rollers.update(leftBumper, rightBumper), OUTTAKE_ROLLER_POWER);
                 rollLeft.setPower(rollerPower);
                 rollRight.setPower(rollerPower);
                 diagnosticRollerPower = rollerPower;
@@ -379,6 +387,7 @@ public class TeleRedV4 extends LinearOpMode {
                 writeDiagnostics(turretZeroed ? "TURRET_ZERO_RESET" : "SAMPLE", turretZeroed);
 
                 telemetry.addData("Color detected", colorDetected);
+                telemetry.addData("Ball color", ballColor);
                 telemetry.addData("Ball confirmed (" + ColorConfirmation.REQUIRED_SECONDS + " seconds)", intake.colorConfirmed);
                 telemetry.addData("Ball RGB (0-255, peak-scaled)", "R %d | G %d | B %d", red, green, blue);
                 telemetry.addData("Intake", intake.intakeUp ? "UP" : "DOWN");

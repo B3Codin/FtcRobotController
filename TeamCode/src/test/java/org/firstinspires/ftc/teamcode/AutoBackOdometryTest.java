@@ -29,26 +29,32 @@ public final class AutoBackOdometryTest {
     }
 
     public static void main(String[] args) {
-        checkPose(59.7, 131.8, 270, 3347.72, -1516.38, 180);
+        checkPose(59.7, 131.8, 270, 3545.72, -1733.78, 180);
         // One inch along each Pedro axis must become 25.4 mm on the correct aim axis.
-        checkPose(60.7, 131.8, 270, 3347.72, -1541.78, 180);
-        checkPose(59.7, 132.8, 270, 3373.12, -1516.38, 180);
-        checkPose(0, 0, 0, 0, 0, -90);
-        checkPose(0, 0, 90, 0, 0, 0);
-        checkPose(0, 0, 360, 0, 0, -90);
+        checkPose(60.7, 131.8, 270, 3545.72, -1759.18, 180);
+        checkPose(59.7, 132.8, 270, 3571.12, -1733.78, 180);
+        checkPose(0, 0, 0, 198.0, -217.4, -90);
+        checkPose(0, 0, 90, 198.0, -217.4, 0);
+        checkPose(0, 0, 360, 198.0, -217.4, -90);
 
-        Pose firstShot = checkPose(59.7, 120.77, 270, 3067.558, -1516.38, -180);
-        Pose secondShot = checkPose(59.7311, 120.3437, 270, 3056.72998, -1517.16994, -180);
+        Pose firstShot = checkPose(59.7, 120.77, 270, 3265.558, -1733.78, -180);
+        Pose secondShot = checkPose(59.7311, 120.3437, 270, 3254.72998, -1734.56994, -180);
         for (Pose shot : new Pose[] {firstShot, secondShot}) {
             JackbotsTeleOpv3.TurretTarget target = new JackbotsTeleOpv3.TurretTarget(
                     shot.x(), shot.y(), shot.heading());
             close(target.goal.xMm, 2241, "Back shooting position selects the back goal X");
             close(target.goal.yMm, -1500, "Back shooting position selects the back goal Y");
             checks++;
-            if (!Double.isFinite(target.idealTheta) || Math.abs(target.idealTheta) > 5) {
-                throw new AssertionError("Back goal should be nearly straight ahead at both shots");
+            if (!Double.isFinite(target.idealTheta)
+                    || target.idealTheta < 12 || target.idealTheta > 13) {
+                throw new AssertionError("Added arena offsets should aim 12 to 13 degrees at both shots");
             }
         }
+        Pose frontStart = AutoNew.toOdometryPose(DEGREES.of(58.8, 7.8, 90));
+        close(frontStart.x(), 396.12, "Front start adds TeleOp X to the existing offset");
+        close(frontStart.y(), -1710.92, "Front start adds TeleOp Y to the existing offset");
+        close(AngleUnit.normalizeDegrees(Math.toDegrees(frontStart.heading())), 0,
+                "Adding position offsets preserves front heading");
         System.out.println("Passed " + checks + " AutoBack odometry/aim checks.");
     }
 }

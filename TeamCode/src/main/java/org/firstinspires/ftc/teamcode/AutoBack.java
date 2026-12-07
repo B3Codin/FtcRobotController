@@ -5,6 +5,7 @@ import static com.pedropathing.ivy.commands.Commands.instant;
 import static com.pedropathing.ivy.commands.Commands.waitMs;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
+import static org.firstinspires.ftc.teamcode.AutoCollection.followAndCollect;
 
 import com.bylazar.configurables.annotations.Configurable;
 import com.pedropathing.api.Paths;
@@ -49,12 +50,14 @@ public class AutoBack extends LinearOpMode {
     private static final double BLOCK_CLOSED_POSITION = 0.1;
     private static final double BLOCK_OPEN_POSITION = 0.4;
     // Same startup positions as TeleRedV4 and TeleBlueV4.
-    private static final double FLOWER_UP_POSITION = 0.4;
-    private static final double FLOWER_DOWN_POSITION = 0.5;
+    private static final double FLOWER_UP_POSITION = 0.63;
+    private static final double FLOWER_DOWN_POSITION = 0.52;
     private static final double INTAKE_LEFT_DOWN_POSITION = 0.64;
     private static final double INTAKE_RIGHT_DOWN_POSITION = 0.46;
     // Matches V3: right roller reversed, negative power pulls balls inward.
     private static final double INTAKE_POWER = -1.0;
+    // Collection window starts on arrival, including contact near the endpoint.
+    private static final double FLOWER_COLLECTION_SECONDS = 3.0;
     private static final int TURRET_ENCODER_PORT = 0;
     private static final double TURRET_TICKS_PER_DEGREE = 8192.0 * (90.0 / 24.0) / 360.0;
 
@@ -81,7 +84,7 @@ public class AutoBack extends LinearOpMode {
     // The aim/TeleOp frame rotates that heading to 180 degrees.
     private final Pose startPos = poseFactory.of(59.7, 131.8, 270);
     private final Pose shootPath = poseFactory.of(59.7, 120.77, 270);
-    private final Pose collectFlower = poseFactory.of(46.1924, 128, 87.3603);
+    private final Pose collectFlower = poseFactory.of(46.1924, 126, 87.3603);
     private final Pose collectFlowerControl1 = poseFactory.of(44.9961, 102.0532, 0);
     private final Pose collectFlowerSegment1Heading = poseFactory.of(46.1924, 128, 270);
     private final Pose shootPath0Start = poseFactory.of(46.1924, 128, 90);
@@ -101,8 +104,7 @@ public class AutoBack extends LinearOpMode {
                     setIntakePower(INTAKE_POWER);
                 }),
                 waitMs(500),
-                follow(follower, collectFlower()),
-                waitMs(3000),
+                followAndCollect(follower, collectFlower(), FLOWER_COLLECTION_SECONDS),
                 follow(follower, shootPath0()),
                 instant(() -> flowerServo.setPosition(FLOWER_UP_POSITION)),
                 shoot(),
@@ -270,8 +272,9 @@ public class AutoBack extends LinearOpMode {
     /** Same mm frame as AutoV1's turret aim and the V4 TeleOp handoff. */
     static Pose toOdometryPose(Pose pose) {
         // Rotate Pedro's field axes: +Y becomes +X, and +X becomes -Y.
-        // At START this is (3347.72 mm, -1516.38 mm, 180 degrees).
-        return new Pose(pose.y() * MM_PER_INCH, -pose.x() * MM_PER_INCH,
+        // Add TeleOp's arena offsets; START is (3545.72 mm, -1733.78 mm, 180 degrees).
+        return new Pose(pose.y() * MM_PER_INCH + JackbotsTeleOpv3.START_X_MM,
+                -pose.x() * MM_PER_INCH + JackbotsTeleOpv3.START_Y_MM,
                 AngleUnit.normalizeRadians(pose.heading() - Math.PI / 2.0));
     }
 

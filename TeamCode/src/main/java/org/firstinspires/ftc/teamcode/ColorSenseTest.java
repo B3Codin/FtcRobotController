@@ -16,24 +16,6 @@ public class ColorSenseTest extends LinearOpMode {
     private static final float MIN_SIGNAL = 0.005f; // Strongest normalized channel, 0-1.
     private static final float MIN_SATURATION = 0.20f; // Reject white/gray, 0-1.
 
-    // RGB thresholds use the peak-scaled 0-255 values shown in telemetry, NOT raw counts.
-    // Each reading is scaled so its strongest channel is 255; channel ratios are preserved.
-    private static final int RED_MIN_RED = 200;
-    private static final int RED_MAX_GREEN = 80;
-    private static final int RED_MAX_BLUE = 80;
-    private static final int BLUE_MIN_BLUE = 200;
-    private static final int BLUE_MAX_RED = 50;
-    private static final int BLUE_MAX_GREEN = 50;
-    private static final int YELLOW_MIN_RED = 180;
-    private static final int YELLOW_MIN_GREEN = 180;
-    private static final int YELLOW_MAX_BLUE = 100;
-
-    // HSV hue is ONE angle, 0-360 degrees, separate from the three RGB channel values.
-    // Choose the nearest target hue when a strict RGB threshold does not match.
-    private static final float RED_HUE = 0;
-    private static final float YELLOW_HUE = 60;
-    private static final float BLUE_HUE = 240;
-    private static final float MAX_HUE_ERROR = 45; // Farther away => UNKNOWN.
     // ---- End of calibration settings. ----
 
     @Override
@@ -44,7 +26,7 @@ public class ColorSenseTest extends LinearOpMode {
 
         telemetry.addData("Ready", "REV Color Sensor V3: %s", SENSOR_NAME);
         telemetry.addLine("Set the sensor's physical LED switch on for consistent close-range tests.");
-        telemetry.addLine("RGB thresholds and hue targets are at the top of ColorSenseTest.java.");
+        telemetry.addLine("RGB thresholds and hue targets are in BallColor.java.");
         telemetry.update();
         waitForStart();
         if (isStopRequested()) return;
@@ -58,14 +40,14 @@ public class ColorSenseTest extends LinearOpMode {
             // Scaling before conversion preserves hue even when the sensor signal is very small.
             Color.RGBToHSV(red, green, blue, hsv);
 
-            String thresholdMatch = classifyRgb(red, green, blue);
-            String closestHue = closestHue(hsv[0]);
-            String classification;
+            BallColor thresholdMatch = BallColor.classifyRgb(red, green, blue);
+            BallColor closestHue = BallColor.closestHue(hsv[0]);
+            BallColor classification;
             String method;
             if (peak < MIN_SIGNAL || peak <= 0 || hsv[1] < MIN_SATURATION) {
-                classification = "UNKNOWN";
+                classification = BallColor.UNKNOWN;
                 method = "Too dark or too little saturation";
-            } else if (!thresholdMatch.equals("UNKNOWN")) {
+            } else if (thresholdMatch != BallColor.UNKNOWN) {
                 classification = thresholdMatch;
                 method = "RGB thresholds";
             } else {
@@ -86,8 +68,8 @@ public class ColorSenseTest extends LinearOpMode {
             telemetry.addData("RGB threshold match (before signal check)", thresholdMatch);
             telemetry.addData("Closest hue (before signal check)", closestHue);
             telemetry.addData("Hue error: Red / Yellow / Blue", "%.1f / %.1f / %.1f deg",
-                    hueDistance(hsv[0], RED_HUE), hueDistance(hsv[0], YELLOW_HUE),
-                    hueDistance(hsv[0], BLUE_HUE));
+                    BallColor.hueDistance(hsv[0], BallColor.RED_HUE), BallColor.hueDistance(hsv[0], BallColor.YELLOW_HUE),
+                    BallColor.hueDistance(hsv[0], BallColor.BLUE_HUE));
             telemetry.addData("Gain", SENSOR_GAIN);
             telemetry.update();
             sleep(50);
@@ -96,33 +78,5 @@ public class ColorSenseTest extends LinearOpMode {
 
     private static int scaleChannel(float channel, float peak) {
         return peak <= 0 ? 0 : Math.max(0, Math.min(255, Math.round(channel / peak * 255)));
-    }
-
-    private static String classifyRgb(int red, int green, int blue) {
-        if (blue >= BLUE_MIN_BLUE && red <= BLUE_MAX_RED && green <= BLUE_MAX_GREEN) return "BLUE";
-        if (red >= RED_MIN_RED && green <= RED_MAX_GREEN && blue <= RED_MAX_BLUE) return "RED";
-        if (red >= YELLOW_MIN_RED && green >= YELLOW_MIN_GREEN && blue <= YELLOW_MAX_BLUE) return "YELLOW";
-        return "UNKNOWN";
-    }
-
-    private static String closestHue(float hue) {
-        float bestError = hueDistance(hue, RED_HUE);
-        String best = "RED";
-        float yellowError = hueDistance(hue, YELLOW_HUE);
-        if (yellowError < bestError) {
-            bestError = yellowError;
-            best = "YELLOW";
-        }
-        float blueError = hueDistance(hue, BLUE_HUE);
-        if (blueError < bestError) {
-            bestError = blueError;
-            best = "BLUE";
-        }
-        return bestError <= MAX_HUE_ERROR ? best : "UNKNOWN";
-    }
-
-    private static float hueDistance(float first, float second) {
-        float difference = Math.abs(first - second) % 360;
-        return Math.min(difference, 360 - difference);
     }
 }
