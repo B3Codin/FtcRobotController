@@ -94,14 +94,23 @@ public final class TeleV4AllianceTest {
         BallRejection rejection = new BallRejection();
         near(rejection.rollerPower(false, 0, -1, 0.5), -1, "Normal intake while clear");
         near(rejection.rollerPower(true, 1, -1, 0.5), 0.5, "Reverse on the first opponent sample");
-        near(rejection.rollerPower(false, 1.1, -1, 0.5), -1, "Early clearance immediately restores intake");
+        near(rejection.rollerPower(false, 1.1, -1, 0.5), 0.5, "Brief detection still gets a full outtake");
+        near(rejection.rollerPower(false, 1.5, -1, 0.5), -1, "Restore intake at half a second if clear");
         near(rejection.rollerPower(true, 2, 0, 0.5), 0.5, "A new ball starts a fresh outtake even from idle");
         near(rejection.rollerPower(true, 2.499, -1, 0.5), 0.5, "Reject through the collection window");
-        near(rejection.rollerPower(true, 2.5, -1, 0.5), 0, "At half a second stop without pulling the ball in");
-        near(rejection.rollerPower(true, 10, -1, 0.5), 0, "Persistent color cannot restart the timer");
-        near(rejection.rollerPower(true, 11, 0.5, 0.5), 0.5, "Held manual outtake remains available");
-        near(rejection.rollerPower(false, 12, 0, 0.5), 0, "Clearing restores the current driver command");
-        near(rejection.rollerPower(true, 13, -1, 0.5), 0.5, "Clearance rearms rejection after timeout");
+        near(rejection.rollerPower(true, 2.5, -1, 0.5), 0.5, "Still visible at the half-second boundary");
+        near(rejection.rollerPower(true, 10, -1, 0.5), 0.5, "Persistent color keeps outtake running");
+        near(rejection.rollerPower(false, 10.01, 0, 0.5), 0, "Clearing after a long sighting restores driver control");
+        near(rejection.rollerPower(true, 11, -1, 0.5), 0.5, "Next opponent starts a fresh minimum");
+        near(rejection.rollerPower(false, 11.25, -1, 0.5), 0.5, "First brief sighting is still ejecting");
+        near(rejection.rollerPower(true, 11.375, -1, 0.5), 0.5, "Detect another ball during outtake");
+        near(rejection.rollerPower(false, 11.75, -1, 0.5), 0.5, "Second sighting gets its own minimum");
+        near(rejection.rollerPower(false, 11.875, -1, 0.5), -1, "Restore intake after the second minimum");
+
+        near(red.indicatorPosition(0.7), 0.30, "Red reading lights both indicators before confirmation");
+        near(blue.indicatorPosition(0.5), 0.60, "Blue reading takes priority over confirmed green");
+        near(BallColor.UNKNOWN.indicatorPosition(0.7), 0.7, "Clear sensor restores idle purple");
+        near(BallColor.YELLOW.indicatorPosition(0.5), 0.5, "Confirmed yellow retains the green indicator");
     }
 
     public static void main(String[] args) {

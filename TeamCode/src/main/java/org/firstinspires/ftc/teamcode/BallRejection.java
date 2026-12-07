@@ -1,19 +1,16 @@
 package org.firstinspires.ftc.teamcode;
 
-/** One automatic outtake per uninterrupted sighting of an opponent ball. */
+/** Each new sighting starts a minimum outtake, which continues while the ball is visible. */
 final class BallRejection {
-    private static final double MAX_OUTTAKE_SECONDS = 0.5;
-    private double firstSeen = Double.NaN;
+    private static final double MIN_OUTTAKE_SECONDS = 0.5;
+    private double outtakeUntil = Double.NEGATIVE_INFINITY;
+    private boolean previouslyDetected;
 
     double rollerPower(boolean opponentDetected, double now, double driverPower, double outtakePower) {
-        if (!opponentDetected) {
-            firstSeen = Double.NaN;
-            return driverPower;
+        if (opponentDetected && !previouslyDetected) {
+            outtakeUntil = now + MIN_OUTTAKE_SECONDS;
         }
-        if (Double.isNaN(firstSeen)) firstSeen = now;
-        if (now - firstSeen < MAX_OUTTAKE_SECONDS) return outtakePower;
-
-        // Block inward power while that ball is still present. Manual outtake stays available.
-        return Math.max(0.0, driverPower);
+        previouslyDetected = opponentDetected;
+        return opponentDetected || now < outtakeUntil ? outtakePower : driverPower;
     }
 }

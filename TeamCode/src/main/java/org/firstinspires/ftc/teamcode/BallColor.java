@@ -6,6 +6,13 @@ import android.graphics.Color;
 enum BallColor {
     RED, BLUE, YELLOW, UNKNOWN;
 
+    // RGBTest uses a 500–2500 us PWM range: red is 1100 us and blue is 1700 us.
+    double indicatorPosition(double fallbackPosition) {
+        if (this == RED) return 0.30;
+        if (this == BLUE) return 0.60;
+        return fallbackPosition;
+    }
+
     // RGB thresholds use the peak-scaled 0-255 values shown in telemetry, NOT raw counts.
     // Each reading is scaled so its strongest channel is 255; channel ratios are preserved.
     private static final int RED_MIN_RED = 200;

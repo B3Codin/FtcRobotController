@@ -217,7 +217,7 @@ public class TeleBlueV4 extends LinearOpMode {
             telemetry.addLine("X: toggle flywheels on/off | B: toggle intake up/down | Hold Y: open blocker");
             telemetry.addLine("Intake starts DOWN; intake uses full power, outtake uses half power.");
             telemetry.addLine("D-pad Left: toggle flower up/down; flower starts UP.");
-            telemetry.addLine("Opponent red balls trigger up to 0.5 seconds of outtake.");
+            telemetry.addLine("Opponent red balls trigger outtake for at least 0.5 seconds and while visible.");
             telemetry.addLine("Other colors raise the intake after " + ColorConfirmation.REQUIRED_SECONDS + " seconds.");
             telemetry.addLine("Color lost: lower intake | B: manual intake toggle | Y: blocker only.");
             telemetry.addLine("LB/RB run rollers with the intake UP or DOWN. Held RB overrides intake.");
@@ -331,7 +331,7 @@ public class TeleBlueV4 extends LinearOpMode {
                 boolean opponentDetected = ballColor == OPPONENT_COLOR;
                 double ballSampleTime = clock.seconds();
                 intake.update(colorDetected && !opponentDetected, ballSampleTime, b);
-                double indicatorPosition = intake.colorConfirmed ? RGB_GREEN : RGB_PURPLE;
+                double indicatorPosition = ballColor.indicatorPosition(intake.colorConfirmed ? RGB_GREEN : RGB_PURPLE);
                 for (ServoImplEx indicator : indicators) {
                     indicator.setPosition(indicatorPosition);
                 }
