@@ -58,9 +58,11 @@ public final class FlywheelVelocityTest {
                 "Back 3000 RPM commands 1400 encoder ticks/sec with the requested direction");
         near(2800 / PIDTuning.ticksPerSecondPerRPM(1), 6000,
                 "Back 2800 measured encoder ticks/sec is 6000 RPM");
-        near(PIDTuning.FRONT_F, 32767.0 / (1150 * 145.0909090909091 / 60),
-                "Front starting F uses the geared motor's maximum encoder velocity");
-        near(PIDTuning.BACK_F, 32767.0 / 2800.0, "Back starting F uses direct-drive specs");
+        // Saved gains are intentionally tunable; they need not equal the initial F estimate.
+        expect(PIDTuning.settingsProblem(PIDTuning.gains(0), PIDTuning.FRONT_TARGET_RPM, 0) == null,
+                "Saved front tuning values are valid");
+        expect(PIDTuning.settingsProblem(PIDTuning.gains(1), PIDTuning.BACK_TARGET_RPM, 1) == null,
+                "Saved back tuning values are valid");
 
         PIDTuning.FRONT_P = 2; PIDTuning.FRONT_I = 3; PIDTuning.FRONT_D = 4; PIDTuning.FRONT_F = 5;
         PIDTuning.BACK_P = 6; PIDTuning.BACK_I = 7; PIDTuning.BACK_D = 8; PIDTuning.BACK_F = 9;

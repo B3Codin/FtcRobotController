@@ -77,8 +77,10 @@ public class AutoV1 extends LinearOpMode {
     private final JackbotsTeleOpv3.SmoothTurretController turretController =
             new JackbotsTeleOpv3.SmoothTurretController();
 
+    // Shared with flywheelTest so both initialize odometry at the same field position.
+    static final Pose START_POSE = PoseFactory.degrees().of(58.8, 7.8, 90);
     private final PoseFactory poseFactory = PoseFactory.degrees();
-    private final Pose startPos = poseFactory.of(58.8, 7.8, 90);
+    private final Pose startPos = START_POSE;
     private final Pose leave = poseFactory.of(58.8, 20, 90);
     private final Pose collectGarden = poseFactory.of(13.28, 9.0826, 180);
     private final Pose collectGardenControl1 = poseFactory.of(52.1325, 17.6557, 0);

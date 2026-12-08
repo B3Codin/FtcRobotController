@@ -37,6 +37,13 @@ public final class AutoBackOdometryTest {
         checkPose(0, 0, 90, 0, 0, 0);
         checkPose(0, 0, 360, 0, 0, -90);
         checkPose(58.8, 7.8, 90, 198.12, -1493.52, 0);
+        // flywheelTest shares AutoV1's actual starting pose and the same field conversion.
+        Pose sharedStart = AutoV1.START_POSE;
+        checkPose(sharedStart.x(), sharedStart.y(), Math.toDegrees(sharedStart.heading()),
+                198.12, -1493.52, 0);
+        checkPose(sharedStart.x(), sharedStart.y() + 1, 90, 223.52, -1493.52, 0);
+        checkPose(sharedStart.x() + 1, sharedStart.y(), 90, 198.12, -1518.92, 0);
+        checkPose(sharedStart.x(), sharedStart.y(), 180, 198.12, -1493.52, 90);
 
         // Pivot is 48 mm behind the robot, so its field displacement rotates with heading.
         double[][] expectedPivots = {{952, -500}, {1000, -548}, {1048, -500}, {1000, -452}};

@@ -1,14 +1,19 @@
 package org.firstinspires.ftc.teamcode;
 
+import com.pedropathing.math.Pose;
+import com.pedropathing.revhub.localizers.PinpointLocalizer;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 
+import org.firstinspires.ftc.teamcode.pedro.Constants;
+
 /**
  * Runs both encoder velocity loops while gamepad1 A is held (B overrides).
  * Edit RPM and PIDF live in Panels under PIDTuning, shared with the tuner.
  * D-pad up/down adjusts front speed; Y/X adjusts back speed, 100 RPM per press.
+ * Initialize at AutoV1's starting position; odometry uses its millimeter field frame.
  */
 @TeleOp(name = "flywheelTest", group = "Tuning")
 public class flywheelTest extends LinearOpMode {
@@ -38,16 +43,22 @@ public class flywheelTest extends LinearOpMode {
             double[] ticksPerSecondPerRPM = {
                     PIDTuning.ticksPerSecondPerRPM(0), PIDTuning.ticksPerSecondPerRPM(1)
             };
+            PinpointLocalizer odometry = new PinpointLocalizer(hardwareMap, Constants.localizerConfig);
+            odometry.setPose(AutoV1.START_POSE);
 
             telemetry.setMsTransmissionInterval(100);
-            telemetry.addData("Flywheels", "STOPPED");
-            telemetry.addData("Front / back target RPM", "%.0f / %.0f",
-                    PIDTuning.FRONT_TARGET_RPM, PIDTuning.BACK_TARGET_RPM);
-            telemetry.update();
+            while (opModeInInit()) {
+                odometry.update();
+                reportTelemetry(motors, ticksPerSecondPerRPM,
+                        new double[] {PIDTuning.FRONT_TARGET_RPM, PIDTuning.BACK_TARGET_RPM}, odometry);
+                sleep(20);
+            }
             waitForStart();
+            if (isStopRequested()) return;
 
             boolean previousUp = false, previousDown = false, previousY = false, previousX = false;
             while (opModeIsActive()) {
+                odometry.update();
                 boolean up = gamepad1.dpad_up, down = gamepad1.dpad_down;
                 boolean y = gamepad1.y, x = gamepad1.x;
                 double frontChange = 0.0, backChange = 0.0;
@@ -69,30 +80,19 @@ public class flywheelTest extends LinearOpMode {
                 for (int index = 0; index < motors.length; index++) {
                     DcMotorEx motor = motors[index];
                     String problem = PIDTuning.settingsProblem(gains[index], targetRPM[index], index);
-                    String status;
                     if (problem != null) {
                         motor.setPower(0.0);
-                        status = "STOPPED: " + problem;
+                        telemetry.addData(MOTOR_NAMES[index] + " error", problem);
                     } else {
                         appliedPIDF[index] = PIDTuning.applyGains(motor, gains[index], appliedPIDF[index]);
                         if (run && targetRPM[index] != 0.0) {
                             motor.setVelocity(targetRPM[index] * ticksPerSecondPerRPM[index]);
-                            status = "RUNNING";
                         } else {
                             motor.setPower(0.0);
-                            status = "STOPPED";
                         }
                     }
-
-                    double measuredRPM = motor.getVelocity() / ticksPerSecondPerRPM[index];
-                    String name = MOTOR_NAMES[index];
-                    telemetry.addData(name + " status", status);
-                    telemetry.addData(name + " RPM target / actual / error", "%.0f / %.1f / %.1f",
-                            targetRPM[index], measuredRPM, targetRPM[index] - measuredRPM);
-                    telemetry.addData(name + " P / I / D / F", "%.4f / %.4f / %.4f / %.4f",
-                            gains[index].p, gains[index].i, gains[index].d, gains[index].f);
                 }
-                telemetry.update();
+                reportTelemetry(motors, ticksPerSecondPerRPM, targetRPM, odometry);
                 sleep(20);
             }
         } finally {
@@ -100,5 +100,19 @@ public class flywheelTest extends LinearOpMode {
                 if (motor != null) motor.setPower(0.0);
             }
         }
+    }
+
+    private void reportTelemetry(DcMotorEx[] motors, double[] ticksPerSecondPerRPM,
+                                 double[] targetRPM, PinpointLocalizer odometry) {
+        for (int index = 0; index < motors.length; index++) {
+            telemetry.addData(MOTOR_NAMES[index] + " RPM target / actual", "%.0f / %.1f",
+                    targetRPM[index], motors[index].getVelocity() / ticksPerSecondPerRPM[index]);
+        }
+        // Use AutoV1's axis rotation, inch-to-mm conversion, and heading offset.
+        Pose pose = AutoGeometry.robotPoseMm(odometry.pose());
+        telemetry.addData("Xmm", "%.2f", pose.x());
+        telemetry.addData("Ymm", "%.2f", pose.y());
+        telemetry.addData("Heading (deg)", "%.2f", Math.toDegrees(pose.heading()));
+        telemetry.update();
     }
 }
