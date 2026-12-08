@@ -33,9 +33,11 @@ public class flywheelTest extends LinearOpMode {
                 waitForStart();
                 return;
             }
-            PIDTuning.configureMotor(motors[0]);
-            PIDTuning.configureMotor(motors[1]);
-            double ticksPerSecondPerRPM = PIDTuning.ticksPerSecondPerRPM();
+            PIDTuning.configureMotor(motors[0], 0);
+            PIDTuning.configureMotor(motors[1], 1);
+            double[] ticksPerSecondPerRPM = {
+                    PIDTuning.ticksPerSecondPerRPM(0), PIDTuning.ticksPerSecondPerRPM(1)
+            };
 
             telemetry.setMsTransmissionInterval(100);
             telemetry.addData("Flywheels", "STOPPED");
@@ -66,7 +68,7 @@ public class flywheelTest extends LinearOpMode {
                 double[] targetRPM = {PIDTuning.FRONT_TARGET_RPM, PIDTuning.BACK_TARGET_RPM};
                 for (int index = 0; index < motors.length; index++) {
                     DcMotorEx motor = motors[index];
-                    String problem = PIDTuning.settingsProblem(gains[index], targetRPM[index]);
+                    String problem = PIDTuning.settingsProblem(gains[index], targetRPM[index], index);
                     String status;
                     if (problem != null) {
                         motor.setPower(0.0);
@@ -74,7 +76,7 @@ public class flywheelTest extends LinearOpMode {
                     } else {
                         appliedPIDF[index] = PIDTuning.applyGains(motor, gains[index], appliedPIDF[index]);
                         if (run && targetRPM[index] != 0.0) {
-                            motor.setVelocity(targetRPM[index] * ticksPerSecondPerRPM);
+                            motor.setVelocity(targetRPM[index] * ticksPerSecondPerRPM[index]);
                             status = "RUNNING";
                         } else {
                             motor.setPower(0.0);
@@ -82,7 +84,7 @@ public class flywheelTest extends LinearOpMode {
                         }
                     }
 
-                    double measuredRPM = motor.getVelocity() / ticksPerSecondPerRPM;
+                    double measuredRPM = motor.getVelocity() / ticksPerSecondPerRPM[index];
                     String name = MOTOR_NAMES[index];
                     telemetry.addData(name + " status", status);
                     telemetry.addData(name + " RPM target / actual / error", "%.0f / %.1f / %.1f",

@@ -19,16 +19,16 @@ import com.qualcomm.robotcore.hardware.configuration.typecontainers.MotorConfigu
 @Configurable
 @TeleOp(name = "PIDTuning", group = "Tuning")
 public class PIDTuning extends LinearOpMode {
-    // Shared motor specifications and conversions for both tuning op modes.
-    private static final double MOTOR_MAX_RPM = 6000.0;
+    // Shared specifications for both tuning op modes; index 0 = front, 1 = back.
+    // Front: geared 1150 RPM (nominal 5.2:1). Back: direct-drive 6000 RPM.
+    private static final double[] MOTOR_MAX_RPM = {1150.0, 6000.0};
+    private static final double[] MOTOR_GEARING = {1.0 + 46.0 / 11.0, 1.0};
+    // Encoder counts per motor-shaft revolution, before the gearbox.
     private static final double MOTOR_TICKS_PER_REV = 28.0;
     // Flywheel revolutions per gearbox output revolution.
     private static final double FLYWHEEL_RATIO = 1.0;
 
-    // Both flywheels use the same direct-drive 6000 RPM, 28 tick/rev motor.
-    private static final double MAX_FLYWHEEL_RPM = MOTOR_MAX_RPM * FLYWHEEL_RATIO;
     private static final double RPM_STEP = 100.0;
-    private static final double STARTING_F = startingF(MOTOR_MAX_RPM, MOTOR_TICKS_PER_REV);
     private static final String[] MOTOR_NAMES = {"flyFront", "flyBack"};
     private static final String[] SETTINGS = {"P", "I", "D", "F", "Target RPM"};
     private static final int RPM_SETTING = 4;
@@ -38,12 +38,12 @@ public class PIDTuning extends LinearOpMode {
     public static volatile double FRONT_P = 0.0;
     public static volatile double FRONT_I = 0.0;
     public static volatile double FRONT_D = 0.0;
-    public static volatile double FRONT_F = STARTING_F;
+    public static volatile double FRONT_F = startingF(MOTOR_MAX_RPM[0], MOTOR_TICKS_PER_REV * MOTOR_GEARING[0]);
     public static volatile double FRONT_TARGET_RPM = -1000.0;
     public static volatile double BACK_P = 0.0;
     public static volatile double BACK_I = 0.0;
     public static volatile double BACK_D = 0.0;
-    public static volatile double BACK_F = STARTING_F;
+    public static volatile double BACK_F = startingF(MOTOR_MAX_RPM[1], MOTOR_TICKS_PER_REV * MOTOR_GEARING[1]);
     public static volatile double BACK_TARGET_RPM = -1000.0;
 
     private final boolean[] running = new boolean[2];
@@ -73,9 +73,9 @@ public class PIDTuning extends LinearOpMode {
                 return;
             }
 
-            configureMotor(motors[0]);
-            configureMotor(motors[1]);
-            double ticksPerSecondPerRPM = ticksPerSecondPerRPM();
+            configureMotor(motors[0], 0);
+            configureMotor(motors[1], 1);
+            double[] ticksPerSecondPerRPM = {ticksPerSecondPerRPM(0), ticksPerSecondPerRPM(1)};
 
             telemetry.setMsTransmissionInterval(100);
             telemetry.addData("Flywheels", "STOPPED");
@@ -95,7 +95,7 @@ public class PIDTuning extends LinearOpMode {
 
                 for (int index = 0; index < motors.length; index++) {
                     DcMotorEx motor = motors[index];
-                    String problem = settingsProblem(gains[index], targetRPM[index]);
+                    String problem = settingsProblem(gains[index], targetRPM[index], index);
                     String status;
                     if (problem != null) {
                         running[index] = false;
@@ -104,7 +104,7 @@ public class PIDTuning extends LinearOpMode {
                     } else {
                         appliedPIDF[index] = applyGains(motor, gains[index], appliedPIDF[index]);
                         if (running[index] && targetRPM[index] != 0.0) {
-                            motor.setVelocity(targetRPM[index] * ticksPerSecondPerRPM);
+                            motor.setVelocity(targetRPM[index] * ticksPerSecondPerRPM[index]);
                             status = "RUNNING";
                         } else {
                             motor.setPower(0.0);
@@ -112,7 +112,7 @@ public class PIDTuning extends LinearOpMode {
                         }
                     }
 
-                    double measuredRPM = motor.getVelocity() / ticksPerSecondPerRPM;
+                    double measuredRPM = motor.getVelocity() / ticksPerSecondPerRPM[index];
                     String name = MOTOR_NAMES[index];
                     telemetry.addData(name + " status", status);
                     telemetry.addData(name + " RPM target / actual / error", "%.0f / %.1f / %.1f",
@@ -195,28 +195,29 @@ public class PIDTuning extends LinearOpMode {
         // Do not overwrite a live Panels edit when no gamepad adjustment was requested.
         if (change == 0.0 && !reset) return;
         if (index == 0) {
-            FRONT_TARGET_RPM = adjustedRPM(FRONT_TARGET_RPM, change, reset);
+            FRONT_TARGET_RPM = adjustedRPM(FRONT_TARGET_RPM, change, reset, maxFlywheelRPM(0));
         } else {
-            BACK_TARGET_RPM = adjustedRPM(BACK_TARGET_RPM, change, reset);
+            BACK_TARGET_RPM = adjustedRPM(BACK_TARGET_RPM, change, reset, maxFlywheelRPM(1));
         }
     }
 
-    private static double adjustedRPM(double value, double change, boolean reset) {
+    private static double adjustedRPM(double value, double change, boolean reset, double maxRPM) {
         // Up/down adjusts speed magnitude, keeping the motor's commanded direction.
         // Signed zero preserves direction after slowing to zero or resetting the target.
         double direction = value;
         if (reset) return Math.copySign(0.0, direction);
-        double speed = Math.max(0.0, Math.min(MAX_FLYWHEEL_RPM, Math.abs(value) + change));
+        double speed = Math.max(0.0, Math.min(maxRPM, Math.abs(value) + change));
         return Math.copySign(speed, direction);
     }
 
-    static String settingsProblem(PIDFCoefficients gains, double targetRPM) {
+    static String settingsProblem(PIDFCoefficients gains, double targetRPM, int index) {
         if (!validCoefficient(gains.p) || !validCoefficient(gains.i)
                 || !validCoefficient(gains.d) || !validCoefficient(gains.f)) {
             return "PIDF must be finite and nonnegative";
         }
-        if (!Double.isFinite(targetRPM) || Math.abs(targetRPM) > MAX_FLYWHEEL_RPM) {
-            return "target outside +/- " + MAX_FLYWHEEL_RPM + " RPM";
+        double maxRPM = maxFlywheelRPM(index);
+        if (!Double.isFinite(targetRPM) || Math.abs(targetRPM) > maxRPM) {
+            return "target outside +/- " + maxRPM + " RPM";
         }
         if (gains.p == 0.0 && gains.i == 0.0 && gains.d == 0.0 && gains.f == 0.0) {
             return "PIDF are all zero";
@@ -244,8 +245,12 @@ public class PIDTuning extends LinearOpMode {
         return applied;
     }
 
-    static double ticksPerSecondPerRPM() {
-        return MOTOR_TICKS_PER_REV / (60.0 * FLYWHEEL_RATIO);
+    private static double maxFlywheelRPM(int index) {
+        return MOTOR_MAX_RPM[index] * FLYWHEEL_RATIO;
+    }
+
+    static double ticksPerSecondPerRPM(int index) {
+        return MOTOR_TICKS_PER_REV * MOTOR_GEARING[index] / (60.0 * FLYWHEEL_RATIO);
     }
 
     private static double startingF(double maxRPM, double ticksPerRev) {
@@ -253,15 +258,15 @@ public class PIDTuning extends LinearOpMode {
         return 32767.0 / (maxRPM * ticksPerRev / 60.0);
     }
 
-    static void configureMotor(DcMotorEx motor) {
+    static void configureMotor(DcMotorEx motor, int index) {
         motor.setPower(0.0);
         motor.setDirection(DcMotor.Direction.FORWARD);
         motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         // Clone first: SDK motor-type objects can be shared by other motors.
         MotorConfigurationType type = motor.getMotorType().clone();
-        type.setMaxRPM(MOTOR_MAX_RPM);
-        type.setTicksPerRev(MOTOR_TICKS_PER_REV);
-        type.setGearing(1.0);
+        type.setMaxRPM(MOTOR_MAX_RPM[index]);
+        type.setTicksPerRev(MOTOR_TICKS_PER_REV * MOTOR_GEARING[index]);
+        type.setGearing(MOTOR_GEARING[index]);
         motor.setMotorType(type);
         motor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
     }
