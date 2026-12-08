@@ -35,15 +35,15 @@ public class PIDTuning extends LinearOpMode {
     private static final double[] COEFFICIENT_STEPS = {0.001, 0.01, 0.1, 1.0, 10.0};
 
     // Edit live in Panels or with gamepad 1. These are REV velocity-loop gains.
-    public static volatile double FRONT_P = 0.0;
+    public static volatile double FRONT_P = 45.0;
     public static volatile double FRONT_I = 0.0;
     public static volatile double FRONT_D = 0.0;
-    public static volatile double FRONT_F = startingF(MOTOR_MAX_RPM[0], MOTOR_TICKS_PER_REV * MOTOR_GEARING[0]);
+    public static volatile double FRONT_F = 12.561;
     public static volatile double FRONT_TARGET_RPM = -1000.0;
-    public static volatile double BACK_P = 0.0;
+    public static volatile double BACK_P = 200;
     public static volatile double BACK_I = 0.0;
     public static volatile double BACK_D = 0.0;
-    public static volatile double BACK_F = startingF(MOTOR_MAX_RPM[1], MOTOR_TICKS_PER_REV * MOTOR_GEARING[1]);
+    public static volatile double BACK_F = 14.247;
     public static volatile double BACK_TARGET_RPM = -1000.0;
 
     private final boolean[] running = new boolean[2];
