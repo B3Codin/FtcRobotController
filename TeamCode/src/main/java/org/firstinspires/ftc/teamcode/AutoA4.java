@@ -27,7 +27,6 @@ import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.configuration.typecontainers.MotorConfigurationType;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
-import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 import java.io.IOException;
@@ -46,7 +45,6 @@ public class AutoA4 extends LinearOpMode {
     public static volatile double FLY_BACK_READY_TOLERANCE_RPM = 100;
     public static volatile double FLYWHEEL_READY_HOLD_SECONDS = 0.25;
 
-    private static final double MM_PER_INCH = 25.4;
     private static final double BLOCK_CLOSED_POSITION = 0.1;
     private static final double BLOCK_OPEN_POSITION = 0.4;
     // Same startup positions as TeleRedV4 and TeleBlueV4.
@@ -101,13 +99,6 @@ public class AutoA4 extends LinearOpMode {
     private final Pose shootPath0 = poseFactory.of(58.5202, 19.8504, 90);
     private final Pose parkPath = poseFactory.of(9.3448, 90.3244, 90);
     private final Pose parkPathControl1 = poseFactory.of(19.4058, 36.8728, 0);
-
-    // Add TeleOp's arena offsets to the existing autonomous starting offsets.
-    // Pedro +Y becomes +X; Pedro +X becomes -Y.
-    private final double startXmm = startPos.y() * MM_PER_INCH
-            + JackbotsTeleOpv3.START_X_MM; // 396.12 mm
-    private final double startYmm = -startPos.x() * MM_PER_INCH
-            + JackbotsTeleOpv3.START_Y_MM; // -1710.92 mm
 
     public Command autoRoutine() {
         return sequential(
@@ -296,11 +287,7 @@ public class AutoA4 extends LinearOpMode {
     }
 
     private Pose odometryPose() {
-        Pose pose = follower.pose();
-        double xMm = startXmm + (pose.y() - startPos.y()) * MM_PER_INCH;
-        double yMm = startYmm - (pose.x() - startPos.x()) * MM_PER_INCH;
-        // Rotate heading with the axes: Pedro 90 degrees is forward (0 degrees).
-        return new Pose(xMm, yMm, AngleUnit.normalizeRadians(pose.heading() - Math.PI / 2.0));
+        return AutoGeometry.robotPoseMm(follower.pose());
     }
 
     private void reportPosition() {

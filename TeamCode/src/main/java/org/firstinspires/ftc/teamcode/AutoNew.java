@@ -23,7 +23,6 @@ import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.configuration.typecontainers.MotorConfigurationType;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
-import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 import java.io.IOException;
@@ -42,7 +41,6 @@ public class AutoNew extends LinearOpMode {
     public static volatile double FLY_BACK_READY_TOLERANCE_RPM = 100;
     public static volatile double FLYWHEEL_READY_HOLD_SECONDS = 0.25;
 
-    private static final double MM_PER_INCH = 25.4;
     private static final double BLOCK_CLOSED_POSITION = 0.1;
     private static final double BLOCK_OPEN_POSITION = 0.4;
     // Same startup positions as TeleRedV4 and TeleBlueV4.
@@ -227,22 +225,13 @@ public class AutoNew extends LinearOpMode {
     }
 
     private Pose odometryPose() {
-        return toOdometryPose(follower.pose());
-    }
-
-    /** Same mm frame as AutoV1's turret aim and the V4 TeleOp handoff. */
-    static Pose toOdometryPose(Pose pose) {
-        // Rotate Pedro's field axes: +Y becomes +X, and +X becomes -Y.
-        // Add TeleOp's arena offsets; START is (396.12 mm, -1710.92 mm, 0 degrees).
-        return new Pose(pose.y() * MM_PER_INCH + JackbotsTeleOpv3.START_X_MM,
-                -pose.x() * MM_PER_INCH + JackbotsTeleOpv3.START_Y_MM,
-                AngleUnit.normalizeRadians(pose.heading() - Math.PI / 2.0));
+        return AutoGeometry.robotPoseMm(follower.pose());
     }
 
     private void reportPosition() {
         Pose fieldPose = follower.pose();
         telemetry.addData("Field position", "(%.2fmm, %.2fmm, %.2fdeg)",
-                fieldPose.x() * MM_PER_INCH, fieldPose.y() * MM_PER_INCH,
+                fieldPose.x() * AutoGeometry.MM_PER_INCH, fieldPose.y() * AutoGeometry.MM_PER_INCH,
                 Math.toDegrees(fieldPose.heading()));
         Pose pose = odometryPose();
         telemetry.addData("Aim / TeleOp position", "(%.2fmm, %.2fmm, %.2fdeg)",

@@ -2,43 +2,45 @@ package org.firstinspires.ftc.teamcode;
 
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
-import com.qualcomm.robotcore.hardware.configuration.typecontainers.MotorConfigurationType;
 
-/** Runs each flywheel motor at its own target RPM while gamepad1 A is held. */
+/**
+ * Runs both encoder velocity loops while gamepad1 A is held (B overrides).
+ * Edit RPM and PIDF live in Panels under PIDTuning, shared with the tuner.
+ * D-pad up/down adjusts front speed; Y/X adjusts back speed, 100 RPM per press.
+ */
 @TeleOp(name = "flywheelTest", group = "Tuning")
 public class flywheelTest extends LinearOpMode {
-    private static final double FRONT_TARGET_RPM = -1200;
-    private static final double BACK_TARGET_RPM = -1500;
     private static final double RPM_STEP = 100.0;
-    private static final DcMotor.Direction FRONT_DIRECTION = DcMotor.Direction.FORWARD;
-    private static final DcMotor.Direction BACK_DIRECTION = DcMotor.Direction.FORWARD;
+    private static final String[] MOTOR_NAMES = {"flyFront", "flyBack"};
 
     @Override
     public void runOpMode() throws InterruptedException {
-        DcMotorEx front = hardwareMap.get(DcMotorEx.class, "flyFront");
-        DcMotorEx back = hardwareMap.get(DcMotorEx.class, "flyBack");
-        double frontTargetRPM = FRONT_TARGET_RPM;
-        double backTargetRPM = BACK_TARGET_RPM;
+        DcMotorEx[] motors = {
+                hardwareMap.tryGet(DcMotorEx.class, MOTOR_NAMES[0]),
+                hardwareMap.tryGet(DcMotorEx.class, MOTOR_NAMES[1])
+        };
+        PIDFCoefficients[] appliedPIDF = new PIDFCoefficients[2];
 
         try {
-            configureMotor(front, FRONT_DIRECTION);
-            configureMotor(back, BACK_DIRECTION);
+            for (DcMotorEx motor : motors) {
+                if (motor != null) motor.setPower(0.0);
+            }
+            if (motors[0] == null || motors[1] == null) {
+                telemetry.addData("Error", "Missing flyFront or flyBack motor");
+                telemetry.update();
+                waitForStart();
+                return;
+            }
+            PIDTuning.configureMotor(motors[0]);
+            PIDTuning.configureMotor(motors[1]);
+            double ticksPerSecondPerRPM = PIDTuning.ticksPerSecondPerRPM();
 
-            // Capture each motor's separate P/F gains from the tuner at INIT.
-            PIDFCoefficients frontGains = configureGains(front, PIDTuning.FRONT_P, PIDTuning.FRONT_F);
-            PIDFCoefficients backGains = configureGains(back, PIDTuning.BACK_P, PIDTuning.BACK_F);
-
-            double ticksPerSecondPerRPM = PIDTuning.MOTOR_TICKS_PER_REV
-                    / (60.0 * PIDTuning.FLYWHEEL_RATIO);
-            double rpmPerTickPerSecond = 1.0 / ticksPerSecondPerRPM;
             telemetry.setMsTransmissionInterval(100);
-            showControls();
-            telemetry.addData("flyFront / flyBack target RPM", "%.0f / %.0f", frontTargetRPM, backTargetRPM);
-            telemetry.addData("flyFront P / F from PIDTuning", "%.4f / %.4f", frontGains.p, frontGains.f);
-            telemetry.addData("flyBack P / F from PIDTuning", "%.4f / %.4f", backGains.p, backGains.f);
+            telemetry.addData("Flywheels", "STOPPED");
+            telemetry.addData("Front / back target RPM", "%.0f / %.0f",
+                    PIDTuning.FRONT_TARGET_RPM, PIDTuning.BACK_TARGET_RPM);
             telemetry.update();
             waitForStart();
 
@@ -51,72 +53,50 @@ public class flywheelTest extends LinearOpMode {
                 if (down && !previousDown) frontChange -= RPM_STEP;
                 if (y && !previousY) backChange += RPM_STEP;
                 if (x && !previousX) backChange -= RPM_STEP;
-                frontTargetRPM = adjustedRPM(frontTargetRPM, frontChange);
-                backTargetRPM = adjustedRPM(backTargetRPM, backChange);
+                PIDTuning.adjustTargetRPM(0, frontChange, false);
+                PIDTuning.adjustTargetRPM(1, backChange, false);
                 previousUp = up;
                 previousDown = down;
                 previousY = y;
                 previousX = x;
 
                 boolean run = gamepad1.a && !gamepad1.b;
-                if (run) {
-                    front.setVelocity(frontTargetRPM * ticksPerSecondPerRPM);
-                    back.setVelocity(backTargetRPM * ticksPerSecondPerRPM);
-                } else {
-                    front.setPower(0.0);
-                    back.setPower(0.0);
-                }
+                // Read the same Panels values as PIDTuning on every loop, not just INIT.
+                PIDFCoefficients[] gains = {PIDTuning.gains(0), PIDTuning.gains(1)};
+                double[] targetRPM = {PIDTuning.FRONT_TARGET_RPM, PIDTuning.BACK_TARGET_RPM};
+                for (int index = 0; index < motors.length; index++) {
+                    DcMotorEx motor = motors[index];
+                    String problem = PIDTuning.settingsProblem(gains[index], targetRPM[index]);
+                    String status;
+                    if (problem != null) {
+                        motor.setPower(0.0);
+                        status = "STOPPED: " + problem;
+                    } else {
+                        appliedPIDF[index] = PIDTuning.applyGains(motor, gains[index], appliedPIDF[index]);
+                        if (run && targetRPM[index] != 0.0) {
+                            motor.setVelocity(targetRPM[index] * ticksPerSecondPerRPM);
+                            status = "RUNNING";
+                        } else {
+                            motor.setPower(0.0);
+                            status = "STOPPED";
+                        }
+                    }
 
-                showControls();
-                telemetry.addData("Flywheels", run ? "RUNNING" : "STOPPED");
-                telemetry.addData("flyFront target RPM", "%.0f", frontTargetRPM);
-                telemetry.addData("flyBack target RPM", "%.0f", backTargetRPM);
-                telemetry.addData("flyFront measured RPM", "%.1f", front.getVelocity() * rpmPerTickPerSecond);
-                telemetry.addData("flyBack measured RPM", "%.1f", back.getVelocity() * rpmPerTickPerSecond);
-                telemetry.addData("flyFront / flyBack encoder ticks", "%d / %d",
-                        front.getCurrentPosition(), back.getCurrentPosition());
+                    double measuredRPM = motor.getVelocity() / ticksPerSecondPerRPM;
+                    String name = MOTOR_NAMES[index];
+                    telemetry.addData(name + " status", status);
+                    telemetry.addData(name + " RPM target / actual / error", "%.0f / %.1f / %.1f",
+                            targetRPM[index], measuredRPM, targetRPM[index] - measuredRPM);
+                    telemetry.addData(name + " P / I / D / F", "%.4f / %.4f / %.4f / %.4f",
+                            gains[index].p, gains[index].i, gains[index].d, gains[index].f);
+                }
                 telemetry.update();
                 sleep(20);
             }
         } finally {
-            front.setPower(0.0);
-            back.setPower(0.0);
+            for (DcMotorEx motor : motors) {
+                if (motor != null) motor.setPower(0.0);
+            }
         }
-    }
-
-    private static double adjustedRPM(double targetRPM, double speedChange) {
-        double maxRPM = PIDTuning.MOTOR_MAX_RPM * PIDTuning.FLYWHEEL_RATIO;
-        double speed = Math.max(0.0, Math.min(maxRPM, Math.abs(targetRPM) + speedChange));
-        // Preserve the motor's spin direction, including when slowed all the way to zero.
-        return Math.copySign(speed, targetRPM);
-    }
-
-    private void showControls() {
-        telemetry.addLine("Hold A: run both flywheels | Release A or B: stop");
-        telemetry.addLine("flyFront: D-pad up faster / down slower | flyBack: Y faster / X slower");
-        telemetry.addLine("100 RPM per press; keeps spin direction. Targets reset on INIT.");
-    }
-
-    private static PIDFCoefficients configureGains(DcMotorEx motor, double p, double f) {
-        if (!Double.isFinite(p) || p < 0.0 || !Double.isFinite(f) || f < 0.0) {
-            throw new IllegalArgumentException("PIDTuning P/F must be finite and nonnegative.");
-        }
-        if (p == 0.0 && f == 0.0) {
-            throw new IllegalArgumentException("PIDTuning P/F are both zero; set a nonzero F before testing.");
-        }
-        motor.setVelocityPIDFCoefficients(p, 0.0, 0.0, f);
-        return new PIDFCoefficients(p, 0.0, 0.0, f);
-    }
-
-    private static void configureMotor(DcMotorEx motor, DcMotor.Direction direction) {
-        motor.setPower(0.0);
-        motor.setDirection(direction);
-        motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
-        MotorConfigurationType type = motor.getMotorType().clone();
-        type.setMaxRPM(PIDTuning.MOTOR_MAX_RPM);
-        type.setTicksPerRev(PIDTuning.MOTOR_TICKS_PER_REV);
-        type.setGearing(1.0);
-        motor.setMotorType(type);
-        motor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
     }
 }
