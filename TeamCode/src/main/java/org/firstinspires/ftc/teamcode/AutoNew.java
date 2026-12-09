@@ -32,7 +32,8 @@ import java.util.List;
 @Autonomous(name = "AutoNew", group = "Autonomous")
 public class AutoNew extends LinearOpMode {
     // Seconds; adjustable here or in Panels under AutoNew. Read once per shot.
-    public static volatile double AIM_TIME_SECONDS = 0.5;
+    // Maximum aiming time; finish early when the turret reaches its angle tolerance.
+    public static volatile double AIM_TIMEOUT_SECONDS = 2.0;
     public static volatile double BLOCKER_TIME_SECONDS = 1.0;
     public static volatile double FLY_FRONT_TARGET_RPM = -965;
     public static volatile double FLY_BACK_TARGET_RPM = -1875;
@@ -93,7 +94,7 @@ public class AutoNew extends LinearOpMode {
 
         Command aim = Command.build()
                 .setStart(() -> {
-                    duration[0] = checkedDuration(AIM_TIME_SECONDS);
+                    duration[0] = checkedDuration(AIM_TIMEOUT_SECONDS);
                     duration[1] = checkedDuration(BLOCKER_TIME_SECONDS);
                     // Keep the rollers running while aiming and waiting for flywheel readiness.
                     blockServo.setPosition(BLOCK_CLOSED_POSITION);
@@ -101,7 +102,8 @@ public class AutoNew extends LinearOpMode {
                     aimTimer.reset();
                 })
                 .setExecute(this::updateAim)
-                .setDone(() -> aimTimer.seconds() >= duration[0])
+                .setDone(() -> "ALIGNED".equals(turretController.phase)
+                        || aimTimer.seconds() >= duration[0])
                 .setEnd(condition -> setTurretPower(0.0));
 
         Command waitForFlywheels = Command.build()

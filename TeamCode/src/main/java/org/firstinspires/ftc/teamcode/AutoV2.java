@@ -35,7 +35,8 @@ import java.util.List;
 @Autonomous(name = "AutoV2", group = "Autonomous")
 public class AutoV2 extends LinearOpMode {
     // Seconds; adjustable here or in Panels under AutoV2. Read once per shot.
-    public static volatile double AIM_TIME_SECONDS = 0.5;
+    // Maximum aiming time; finish early when the turret reaches its angle tolerance.
+    public static volatile double AIM_TIMEOUT_SECONDS = 2.0;
     public static volatile double BLOCKER_TIME_SECONDS = 1.0;
     public static volatile double FLY_FRONT_TARGET_RPM = -965;
     public static volatile double FLY_BACK_TARGET_RPM = -1875;
@@ -78,7 +79,7 @@ public class AutoV2 extends LinearOpMode {
     private final PoseFactory poseFactory = PoseFactory.degrees();
     private final Pose startPos = poseFactory.of(55.5, 9.5, 90);
     private final Pose leave = poseFactory.of(55.5, 20, 90);
-    private final Pose collectFlower = poseFactory.of(15, 46.7902, 180);
+    private final Pose collectFlower = poseFactory.of(13, 46.7902, 180);
     private final Pose collectFlowerControl1 = poseFactory.of(42.995, 48.5881, 0);
     private final Pose collectFlowerSegment1Start = poseFactory.of(15, 46.7902, 90);
     private final Pose collectFlowerSegment1End = poseFactory.of(15, 46.7902, 180);
@@ -127,7 +128,7 @@ public class AutoV2 extends LinearOpMode {
 
         Command aim = Command.build()
                 .setStart(() -> {
-                    duration[0] = checkedDuration(AIM_TIME_SECONDS);
+                    duration[0] = checkedDuration(AIM_TIMEOUT_SECONDS);
                     duration[1] = checkedDuration(BLOCKER_TIME_SECONDS);
                     // Keep the rollers running while aiming and waiting for flywheel readiness.
                     blockServo.setPosition(BLOCK_CLOSED_POSITION);
@@ -135,7 +136,8 @@ public class AutoV2 extends LinearOpMode {
                     aimTimer.reset();
                 })
                 .setExecute(this::updateAim)
-                .setDone(() -> aimTimer.seconds() >= duration[0])
+                .setDone(() -> "ALIGNED".equals(turretController.phase)
+                        || aimTimer.seconds() >= duration[0])
                 .setEnd(condition -> setTurretPower(0.0));
 
         Command waitForFlywheels = Command.build()
