@@ -7,7 +7,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 
 /** Shared arrival-based collection window for autonomous paths. */
 final class AutoCollection {
-    private static final double ENDPOINT_TOLERANCE_INCHES = 2.0;
+    private static final double ENDPOINT_TOLERANCE_INCHES = 6.0;
 
     private AutoCollection() {
     }
