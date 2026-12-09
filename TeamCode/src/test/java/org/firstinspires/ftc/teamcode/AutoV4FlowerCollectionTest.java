@@ -1,7 +1,7 @@
 package org.firstinspires.ftc.teamcode;
 
 /** Simulated arrival/contact checks for the bounded pollen collection window. */
-public final class AutoA4FlowerCollectionTest {
+public final class AutoV4FlowerCollectionTest {
     private static int checks;
 
     private static void expect(boolean condition, String message) {
@@ -35,7 +35,7 @@ public final class AutoA4FlowerCollectionTest {
         expect(!timeout.update(51, true, 3), "Pedro completion can also start the collection window");
         expect(timeout.update(53.5, false, 3), "Losing completion does not extend the deadline");
 
-        for (double seconds : new double[] {0.5, 3.0}) {
+        for (double seconds : new double[] {0.5, 1.0, 3.0}) {
             timeout = new AutoCollection.CollectionTimeout(seconds);
             expect(!timeout.update(0, false, 40), "Travel does not start collection");
             expect(!timeout.update(60, false, 2.01), "Travel can exceed the collection duration");

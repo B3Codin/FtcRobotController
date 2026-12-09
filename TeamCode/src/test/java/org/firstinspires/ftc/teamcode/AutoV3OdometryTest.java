@@ -6,7 +6,7 @@ import com.pedropathing.math.Pose;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 
 /** Check units, axis signs and heading rotation used by aiming and the TeleOp handoff. */
-public final class AutoBackOdometryTest {
+public final class AutoV3OdometryTest {
     private static final PoseFactory DEGREES = PoseFactory.degrees();
     private static int checks;
 
@@ -29,10 +29,10 @@ public final class AutoBackOdometryTest {
     }
 
     public static void main(String[] args) {
-        checkPose(59.7, 131.8, 270, 3347.72, -1516.38, 180);
+        checkPose(60, 132, 90, 3352.8, -1524, 0);
         // One inch along each Pedro axis must become 25.4 mm on the correct aim axis.
-        checkPose(60.7, 131.8, 270, 3347.72, -1541.78, 180);
-        checkPose(59.7, 132.8, 270, 3373.12, -1516.38, 180);
+        checkPose(61, 132, 90, 3352.8, -1549.4, 0);
+        checkPose(60, 133, 90, 3378.2, -1524, 0);
         checkPose(0, 0, 0, 0, 0, -90);
         checkPose(0, 0, 90, 0, 0, 0);
         checkPose(0, 0, 360, 0, 0, -90);
@@ -40,10 +40,10 @@ public final class AutoBackOdometryTest {
         // flywheelTest shares AutoV1's actual starting pose and the same field conversion.
         Pose sharedStart = AutoV1.START_POSE;
         checkPose(sharedStart.x(), sharedStart.y(), Math.toDegrees(sharedStart.heading()),
-                198.12, -1493.52, 0);
-        checkPose(sharedStart.x(), sharedStart.y() + 1, 90, 223.52, -1493.52, 0);
-        checkPose(sharedStart.x() + 1, sharedStart.y(), 90, 198.12, -1518.92, 0);
-        checkPose(sharedStart.x(), sharedStart.y(), 180, 198.12, -1493.52, 90);
+                241.3, -1409.7, 0);
+        checkPose(sharedStart.x(), sharedStart.y() + 1, 90, 266.7, -1409.7, 0);
+        checkPose(sharedStart.x() + 1, sharedStart.y(), 90, 241.3, -1435.1, 0);
+        checkPose(sharedStart.x(), sharedStart.y(), 180, 241.3, -1409.7, 90);
 
         // Pivot is 48 mm behind the robot, so its field displacement rotates with heading.
         double[][] expectedPivots = {{952, -500}, {1000, -548}, {1048, -500}, {1000, -452}};
@@ -54,18 +54,23 @@ public final class AutoBackOdometryTest {
             close(target.pivotY, expectedPivots[i][1], "Pivot Y at heading " + 90 * i);
         }
 
-        Pose firstShot = checkPose(59.7, 120.77, 270, 3067.558, -1516.38, -180);
-        Pose secondShot = checkPose(59.7311, 120.3437, 270, 3056.72998, -1517.16994, -180);
-        for (Pose shot : new Pose[] {firstShot, secondShot}) {
+        Pose firstShot = checkPose(60, 120, 270, 3048, -1524, -180);
+        Pose secondShot = checkPose(59.7311, 120.3437, 180, 3056.72998, -1517.16994, 90);
+        Pose[] shots = {firstShot, secondShot};
+        // The first shot faces the back goal; the second turns the chassis by 90 degrees.
+        double[] expectedTurretAngles = {0, -90};
+        for (int i = 0; i < shots.length; i++) {
+            Pose shot = shots[i];
             JackbotsTeleOpv3.TurretTarget target = new JackbotsTeleOpv3.TurretTarget(
                     shot.x(), shot.y(), shot.heading());
             close(target.goal.xMm, 2241, "Back shooting position selects the back goal X");
             close(target.goal.yMm, -1500, "Back shooting position selects the back goal Y");
             checks++;
-            if (!Double.isFinite(target.idealTheta) || Math.abs(target.idealTheta) > 5) {
-                throw new AssertionError("Back goal should be nearly straight ahead at both shots");
+            if (!Double.isFinite(target.idealTheta)
+                    || Math.abs(target.idealTheta - expectedTurretAngles[i]) > 5) {
+                throw new AssertionError("Back goal bearing should match the chassis heading at shot " + (i + 1));
             }
         }
-        System.out.println("Passed " + checks + " AutoBack odometry/aim checks.");
+        System.out.println("Passed " + checks + " AutoV3 odometry/aim checks.");
     }
 }

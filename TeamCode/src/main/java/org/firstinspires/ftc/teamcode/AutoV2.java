@@ -2,7 +2,6 @@ package org.firstinspires.ftc.teamcode;
 
 import static com.pedropathing.ivy.Scheduler.schedule;
 import static com.pedropathing.ivy.commands.Commands.instant;
-import static com.pedropathing.ivy.commands.Commands.waitMs;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 import static org.firstinspires.ftc.teamcode.AutoCollection.followAndCollect;
@@ -33,9 +32,9 @@ import java.io.IOException;
 import java.util.List;
 
 @Configurable
-@Autonomous(name = "AutoBack", group = "Autonomous")
-public class AutoBack extends LinearOpMode {
-    // Seconds; adjustable here or in Panels under AutoBack. Read once per shot.
+@Autonomous(name = "AutoV2", group = "Autonomous")
+public class AutoV2 extends LinearOpMode {
+    // Seconds; adjustable here or in Panels under AutoV2. Read once per shot.
     public static volatile double AIM_TIME_SECONDS = 0.5;
     public static volatile double BLOCKER_TIME_SECONDS = 1.0;
     public static volatile double FLY_FRONT_TARGET_RPM = -965;
@@ -54,8 +53,8 @@ public class AutoBack extends LinearOpMode {
     private static final double INTAKE_RIGHT_DOWN_POSITION = 0.46;
     // Matches V3: right roller reversed, negative power pulls balls inward.
     private static final double INTAKE_POWER = -1.0;
-    // Collection window starts on arrival, including contact near the endpoint.
-    private static final double FLOWER_COLLECTION_SECONDS = 3.0;
+    // Collection windows start on arrival, including contact near the endpoint.
+    private static final double FLOWER_COLLECTION_SECONDS = 2.5;
     private static final int TURRET_ENCODER_PORT = 0;
     private static final double TURRET_TICKS_PER_DEGREE = 8192.0 * (90.0 / 24.0) / 360.0;
 
@@ -77,40 +76,49 @@ public class AutoBack extends LinearOpMode {
             new JackbotsTeleOpv3.SmoothTurretController();
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
-    // Pedro paths stay in inches. This seeds Pinpoint at the actual robot start,
-    // equivalent to (1516.38 mm, 3347.72 mm, 270 degrees) in Pedro's field axes.
-    // The aim/TeleOp frame rotates that heading to 180 degrees.
-    private final Pose startPos = poseFactory.of(59.7, 131.8, 270);
-    private final Pose shootPath = poseFactory.of(59.7, 120.77, 270);
-    private final Pose collectFlower = poseFactory.of(46.1924, 126, 87.3603);
-    private final Pose collectFlowerControl1 = poseFactory.of(44.9961, 102.0532, 0);
-    private final Pose collectFlowerSegment1Heading = poseFactory.of(46.1924, 128, 270);
-    private final Pose shootPath0Start = poseFactory.of(46.1924, 128, 90);
-    private final Pose shootPath0 = poseFactory.of(59.7311, 120.3437, 270);
-    private final Pose shootPath0Control1 = poseFactory.of(45.214, 106.3172, 0);
-    private final Pose park = poseFactory.of(11.3262, 120.3739, 270);
+    private final Pose startPos = poseFactory.of(55.5, 9.5, 90);
+    private final Pose leave = poseFactory.of(55.5, 20, 90);
+    private final Pose collectFlower = poseFactory.of(15, 46.7902, 180);
+    private final Pose collectFlowerControl1 = poseFactory.of(42.995, 48.5881, 0);
+    private final Pose collectFlowerSegment1Start = poseFactory.of(15, 46.7902, 90);
+    private final Pose collectFlowerSegment1End = poseFactory.of(15, 46.7902, 180);
+    private final Pose collectFlowerSegment2Heading = poseFactory.of(15, 46.7902, 180);
+    private final Pose shootPath = poseFactory.of(58, 122, 180);
+    private final Pose shootPathControl1 = poseFactory.of(24.4417, 98.9046, 0);
+    private final Pose collectFlower0 = poseFactory.of(46.75, 126.5, 90);
+    private final Pose collectFlower0Control1 = poseFactory.of(45.5488, 118.1426, 0);
+    private final Pose collectFlower0Segment1Start = poseFactory.of(46.75, 126.5, 180);
+    private final Pose collectFlower0Segment1End = poseFactory.of(46.75, 126.5, 90);
+    private final Pose collectFlower0Segment2Heading = poseFactory.of(46.75, 126.5, 90);
+    private final Pose shootPath0 = poseFactory.of(57.9852, 121.8861, 180);
+    private final Pose shootPath0Control1 = poseFactory.of(45.6818, 117.8093, 0);
+    private final Pose shootPath0Segment1Heading = poseFactory.of(57.9852, 121.8861, 90);
+    private final Pose shootPath0Segment2Start = poseFactory.of(57.9852, 121.8861, 90);
+    private final Pose shootPath0Segment2End = poseFactory.of(57.9852, 121.8861, 180);
+    private final Pose park = poseFactory.of(10, 121.89, 180);
 
     public Command autoRoutine() {
         return sequential(
-                // Flywheels, rollers and intake are started after waitForStart().
-                waitMs(7000),
-                follow(follower, shootPath()),
+                follow(follower, leave()),
                 shoot(),
                 instant(() -> {
                     flowerServo.setPosition(FLOWER_DOWN_POSITION);
-                    // shoot() stops the rollers after feeding; restart for collection.
                     setIntakePower(INTAKE_POWER);
                 }),
-                waitMs(500),
+                // Each helper waits the full collection window after arrival, then stops following.
                 followAndCollect(follower, collectFlower(), FLOWER_COLLECTION_SECONDS),
-                follow(follower, shootPath0()),
-                instant(() -> flowerServo.setPosition(FLOWER_UP_POSITION)),
+                follow(follower, shootPath()),
                 shoot(),
+                instant(() -> setIntakePower(INTAKE_POWER)),
+                followAndCollect(follower, collectFlower0(), FLOWER_COLLECTION_SECONDS),
+                follow(follower, shootPath0()),
+                shoot(),
+                instant(() -> flowerServo.setPosition(FLOWER_DOWN_POSITION)),
                 follow(follower, park())
         );
     }
 
-    /** Same shot sequence as AutoV1: aim, wait for both flywheels, then feed. */
+    /** Aim once, wait for both flywheels, then feed for a timed blocker opening. */
     public Command shoot() {
         ElapsedTime aimTimer = new ElapsedTime();
         ElapsedTime blockerTimer = new ElapsedTime();
@@ -162,7 +170,7 @@ public class AutoBack extends LinearOpMode {
         try {
             configureMechanisms();
             // This also initializes Pinpoint. Keep Pedro's path frame in inches;
-            // odometryPose converts live odometry to mm for aiming and TeleOp.
+            // reportPosition converts its live odometry into the requested frame.
             follower.setPose(startPos);
             telemetry.setCaptionValueSeparator(": ");
 
@@ -181,7 +189,7 @@ public class AutoBack extends LinearOpMode {
             intakeLeft.setPosition(INTAKE_LEFT_DOWN_POSITION);
             intakeRight.setPosition(INTAKE_RIGHT_DOWN_POSITION);
 
-            // The turret must be pointed straight ahead before START; capture its zero now.
+            // Point the turret straight ahead before START, as in JackbotsTeleOpv3.
             clearBulkCaches();
             turretZeroTicks = readTurretTicks();
             captureRobotState();
@@ -218,21 +226,38 @@ public class AutoBack extends LinearOpMode {
         }
     }
 
-    public Path shootPath() {
-        return Paths.line(startPos, shootPath).constant(shootPath);
+    public Path leave() {
+        return Paths.line(startPos, leave).constant(leave);
     }
 
     public Path collectFlower() {
-        return Paths.curve(shootPath, collectFlowerControl1, collectFlower)
+        return Paths.curve(leave, collectFlowerControl1, collectFlower)
                 .heading(Interpolator.piecewise()
-                        .until(0.1585, Interpolator.constant(collectFlowerSegment1Heading))
-                        .until(1, Interpolator.tangent))
-                .with(Constants.foresightConfig.maxPathSpeed.at(0.7));
+                        .until(0.6864, Interpolator.linear(collectFlowerSegment1Start, collectFlowerSegment1End))
+                        .until(1, Interpolator.constant(collectFlowerSegment2Heading)));
+    }
+
+    // Separate name from shoot(), which operates the turret, flywheels and blocker.
+    public Path shootPath() {
+        return Paths.curve(collectFlower, shootPathControl1, shootPath).constant(shootPath);
+    }
+
+    public Path collectFlower0() {
+        return Paths.curve(shootPath, collectFlower0Control1, collectFlower0)
+                .heading(Interpolator.piecewise()
+                        .until(0.6331, Interpolator.linear(collectFlower0Segment1Start, collectFlower0Segment1End))
+                        .until(1, Interpolator.constant(collectFlower0Segment2Heading)));
     }
 
     public Path shootPath0() {
-        return Paths.curve(shootPath0Start, shootPath0Control1, shootPath0)
-                .linear(shootPath0Start, shootPath0);
+        return Paths.curve(collectFlower0, shootPath0Control1, shootPath0)
+                .heading(Interpolator.piecewise()
+                        .until(0.342, Interpolator.constant(shootPath0Segment1Heading))
+                        .until(1, Interpolator.linear(shootPath0Segment2Start, shootPath0Segment2End)));
+    }
+
+    public Path park() {
+        return Paths.line(shootPath0, park).constant(park);
     }
 
     private void captureRobotState() {
@@ -259,26 +284,14 @@ public class AutoBack extends LinearOpMode {
         telemetry.update();
     }
 
-    public Path park() {
-        return Paths.line(shootPath0, park).constant(park);
-    }
-
     private Pose odometryPose() {
         return AutoGeometry.robotPoseMm(follower.pose());
     }
 
     private void reportPosition() {
-        Pose fieldPose = follower.pose();
-        telemetry.addData("Field position", "(%.2fmm, %.2fmm, %.2fdeg)",
-                fieldPose.x() * AutoGeometry.MM_PER_INCH, fieldPose.y() * AutoGeometry.MM_PER_INCH,
-                Math.toDegrees(fieldPose.heading()));
         Pose pose = odometryPose();
-        telemetry.addData("Aim / TeleOp position", "(%.2fmm, %.2fmm, %.2fdeg)",
+        telemetry.addData("Position", "(%.2fmm, %.2fmm, %.2fdeg)",
                 pose.x(), pose.y(), Math.toDegrees(pose.heading()));
-        if (follower.currentPath() != null) {
-            telemetry.addData("Current path distance remaining", follower.distanceToEndpoint());
-            telemetry.addData("Path number", follower.pathIndex());
-        }
         telemetry.update();
     }
 

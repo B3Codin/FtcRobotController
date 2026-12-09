@@ -55,8 +55,8 @@ public class AutoV1 extends LinearOpMode {
     // Matches V3: right roller reversed, negative power pulls balls inward.
     private static final double INTAKE_POWER = -1.0;
     // Collection windows start on arrival, including contact near the endpoint.
-    private static final double GARDEN_COLLECTION_SECONDS = 0.5;
-    private static final double FLOWER_COLLECTION_SECONDS = 3.0;
+    private static final double GARDEN_COLLECTION_SECONDS = 1.0;
+    private static final double FLOWER_COLLECTION_SECONDS = 2.5;
     private static final int TURRET_ENCODER_PORT = 0;
     private static final double TURRET_TICKS_PER_DEGREE = 8192.0 * (90.0 / 24.0) / 360.0;
 
@@ -78,10 +78,10 @@ public class AutoV1 extends LinearOpMode {
             new JackbotsTeleOpv3.SmoothTurretController();
 
     // Shared with flywheelTest so both initialize odometry at the same field position.
-    static final Pose START_POSE = PoseFactory.degrees().of(58.8, 7.8, 90);
+    static final Pose START_POSE = PoseFactory.degrees().of(55.5, 9.5, 90);
     private final PoseFactory poseFactory = PoseFactory.degrees();
     private final Pose startPos = START_POSE;
-    private final Pose leave = poseFactory.of(58.8, 20, 90);
+    private final Pose leave = poseFactory.of(55.5, 20, 90);
     private final Pose collectGarden = poseFactory.of(13.28, 9.0826, 180);
     private final Pose collectGardenControl1 = poseFactory.of(52.1325, 17.6557, 0);
     private final Pose collectGardenControl2 = poseFactory.of(18.1496, 5.0456, 0);
@@ -89,25 +89,24 @@ public class AutoV1 extends LinearOpMode {
     private final Pose collectGardenSegment1End = poseFactory.of(13.28, 9.0826, 180);
     private final Pose collectGardenSegment2Start = poseFactory.of(13.28, 9.0826, 180);
     private final Pose collectGardenSegment2End = poseFactory.of(13.28, 9.0826, 180);
-    private final Pose shootPath = poseFactory.of(57.78, 122.8664, 270);
-    private final Pose shootPathControl1 = poseFactory.of(74.8487, 17.0689, 0);
-    private final Pose shootPathControl2 = poseFactory.of(67.842, 79.7896, 0);
+    private final Pose shootPath = poseFactory.of(57.78, 122.8664, -90);
+    private final Pose shootPathControl1 = poseFactory.of(73.1336, 2.2922, 0);
+    private final Pose shootPathControl2 = poseFactory.of(61.9049, 79.3937, 0);
     private final Pose shootPathControl3 = poseFactory.of(59.6862, 108.0672, 0);
     private final Pose shootPathSegment1Start = poseFactory.of(57.78, 122.8664, 180);
-    private final Pose shootPathSegment1End = poseFactory.of(57.78, 122.8664, 90);
-    private final Pose shootPathSegment2Start = poseFactory.of(57.78, 122.8664, 90);
-    private final Pose shootPathSegment2End = poseFactory.of(57.78, 122.8664, 270);
-    private final Pose shootPathSegment3Start = poseFactory.of(57.78, 122.8664, 270);
-    private final Pose shootPathSegment3End = poseFactory.of(57.78, 122.8664, 270);
-    private final Pose collectFlower = poseFactory.of(48.9509, 127.39, 90);
+    private final Pose shootPathSegment1End = poseFactory.of(57.78, 122.8664, 270);
+    private final Pose shootPathSegment2Heading = poseFactory.of(57.78, 122.8664, 270);
+    private final Pose collectFlower = poseFactory.of(46.9719, 128.1816, 90);
     private final Pose collectFlowerControl1 = poseFactory.of(47.1544, 103.2097, 0);
-    private final Pose collectFlowerSegment1Start = poseFactory.of(48.9509, 127.39, 270);
-    private final Pose collectFlowerSegment1End = poseFactory.of(48.9509, 127.39, 90);
-    private final Pose collectFlowerSegment2Start = poseFactory.of(48.9509, 127.39, 90);
-    private final Pose collectFlowerSegment2End = poseFactory.of(48.9509, 127.39, 90);
-    private final Pose shootPath0Start = poseFactory.of(48.9509, 127.39, 90);
+    private final Pose collectFlowerSegment1Start = poseFactory.of(46.9719, 128.1816, 270);
+    private final Pose collectFlowerSegment1End = poseFactory.of(46.9719, 128.1816, 90);
+    private final Pose collectFlowerSegment2Start = poseFactory.of(46.9719, 128.1816, 90);
+    private final Pose collectFlowerSegment2End = poseFactory.of(46.9719, 128.1816, 90);
     private final Pose shootPath0 = poseFactory.of(57.5468, 122.9356, 270);
     private final Pose shootPath0Control1 = poseFactory.of(50.2695, 113.4867, 0);
+    private final Pose shootPath0Segment1Heading = poseFactory.of(57.5468, 122.9356, 90);
+    private final Pose shootPath0Segment2Start = poseFactory.of(57.5468, 122.9356, 90);
+    private final Pose shootPath0Segment2End = poseFactory.of(57.5468, 122.9356, 270);
     private final Pose park = poseFactory.of(13.24, 122.9692, 270);
 
     public Command autoRoutine() {
@@ -248,7 +247,7 @@ public class AutoV1 extends LinearOpMode {
                 .heading(Interpolator.piecewise()
                         .until(0.7009, Interpolator.linear(collectGardenSegment1Start, collectGardenSegment1End))
                         .until(1, Interpolator.linear(collectGardenSegment2Start, collectGardenSegment2End)))
-                .with(Constants.foresightConfig.maxPathSpeed.at(0.5));
+                .with(Constants.foresightConfig.maxPathSpeed.at(0.7));
     }
 
     // Separate name from shoot(), which operates the turret, flywheels and blocker.
@@ -256,8 +255,7 @@ public class AutoV1 extends LinearOpMode {
         return Paths.curve(collectGarden, shootPathControl1, shootPathControl2, shootPathControl3, shootPath)
                 .heading(Interpolator.piecewise()
                         .until(0.2197, Interpolator.linear(shootPathSegment1Start, shootPathSegment1End))
-                        .until(0.3519, Interpolator.linear(shootPathSegment2Start, shootPathSegment2End))
-                        .until(1, Interpolator.linear(shootPathSegment3Start, shootPathSegment3End)));
+                        .until(1, Interpolator.constant(shootPathSegment2Heading)));
     }
 
     public Path collectFlower() {
@@ -268,8 +266,10 @@ public class AutoV1 extends LinearOpMode {
     }
 
     public Path shootPath0() {
-        return Paths.curve(shootPath0Start, shootPath0Control1, shootPath0)
-                .linear(shootPath0Start, shootPath0);
+        return Paths.curve(collectFlower, shootPath0Control1, shootPath0)
+                .heading(Interpolator.piecewise()
+                        .until(0.5, Interpolator.constant(shootPath0Segment1Heading))
+                        .until(1, Interpolator.linear(shootPath0Segment2Start, shootPath0Segment2End)));
     }
 
     private void captureRobotState() {

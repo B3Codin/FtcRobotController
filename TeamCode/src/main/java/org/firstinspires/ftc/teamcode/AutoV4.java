@@ -33,9 +33,9 @@ import java.io.IOException;
 import java.util.List;
 
 @Configurable
-@Autonomous(name = "AutoA4", group = "Autonomous")
-public class AutoA4 extends LinearOpMode {
-    // Seconds; adjustable here or in Panels under AutoA4. Read once per shot.
+@Autonomous(name = "AutoV4", group = "Autonomous")
+public class AutoV4 extends LinearOpMode {
+    // Seconds; adjustable here or in Panels under AutoV4. Read once per shot.
     public static volatile double AIM_TIME_SECONDS = 0.5;
     public static volatile double BLOCKER_TIME_SECONDS = 1.0;
     public static volatile double FLY_FRONT_TARGET_RPM = -965;
@@ -55,7 +55,7 @@ public class AutoA4 extends LinearOpMode {
     // Matches V3: right roller reversed, negative power pulls balls inward.
     private static final double INTAKE_POWER = -1.0;
     // Collection windows start on arrival, including contact near the endpoint.
-    private static final double GARDEN_COLLECTION_SECONDS = 0.5;
+    private static final double GARDEN_COLLECTION_SECONDS = 1.0;
     private static final double FLOWER_COLLECTION_SECONDS = 2.5;
     private static final int TURRET_ENCODER_PORT = 0;
     private static final double TURRET_TICKS_PER_DEGREE = 8192.0 * (90.0 / 24.0) / 360.0;
@@ -78,8 +78,8 @@ public class AutoA4 extends LinearOpMode {
             new JackbotsTeleOpv3.SmoothTurretController();
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
-    private final Pose startPos = poseFactory.of(58.8, 7.8, 90);
-    private final Pose leave = poseFactory.of(58.8, 20, 90);
+    private final Pose startPos = poseFactory.of(55.5, 9.5, 90);
+    private final Pose leave = poseFactory.of(55.5, 20, 90);
     private final Pose collectGarden = poseFactory.of(13.28, 9.0826, 180);
     private final Pose collectGardenControl1 = poseFactory.of(52.1325, 17.6557, 0);
     private final Pose collectGardenControl2 = poseFactory.of(18.1496, 5.0456, 0);
@@ -87,17 +87,12 @@ public class AutoA4 extends LinearOpMode {
     private final Pose collectGardenSegment1End = poseFactory.of(13.28, 9.0826, 180);
     private final Pose collectGardenSegment2Start = poseFactory.of(13.28, 9.0826, 180);
     private final Pose collectGardenSegment2End = poseFactory.of(13.28, 9.0826, 180);
-    private final Pose shootPathStart = poseFactory.of(13.28, 9.0826, 180);
-    private final Pose shootPath = poseFactory.of(58.5429, 19.8235, 90);
+    private final Pose shootPath = poseFactory.of(55.5, 20, 180);
     private final Pose collectFlower = poseFactory.of(18.5, 47.1969, 180);
     private final Pose collectFlowerControl1 = poseFactory.of(30.1887, 50.2758, 0);
-    private final Pose collectFlowerSegment1Start = poseFactory.of(18.5, 47.1969, 90);
-    private final Pose collectFlowerSegment1End = poseFactory.of(18.5, 47.1969, 180);
-    private final Pose collectFlowerSegment2Start = poseFactory.of(18.5, 47.1969, 180);
-    private final Pose collectFlowerSegment2End = poseFactory.of(18.5, 47.1969, 180);
-    private final Pose shootPath0Start = poseFactory.of(18.5, 47.1969, 180);
-    private final Pose shootPath0 = poseFactory.of(58.5202, 19.8504, 90);
-    private final Pose parkPath = poseFactory.of(9.3448, 90.3244, 90);
+    private final Pose shootPath0 = poseFactory.of(55.5, 20, 180);
+    private final Pose shootPath0Control1 = poseFactory.of(30.1723, 49.9962, 0);
+    private final Pose parkPath = poseFactory.of(9.3448, 90.3244, 180);
     private final Pose parkPathControl1 = poseFactory.of(19.4058, 36.8728, 0);
 
     public Command autoRoutine() {
@@ -244,18 +239,15 @@ public class AutoA4 extends LinearOpMode {
 
     // Separate name from shoot(), which operates the turret, flywheels and blocker.
     public Path shootPath() {
-        return Paths.line(shootPathStart, shootPath).linear(shootPathStart, shootPath);
+        return Paths.line(collectGarden, shootPath).constant(shootPath);
     }
 
     public Path collectFlower() {
-        return Paths.curve(shootPath, collectFlowerControl1, collectFlower)
-                .heading(Interpolator.piecewise()
-                        .until(0.7677, Interpolator.linear(collectFlowerSegment1Start, collectFlowerSegment1End))
-                        .until(1, Interpolator.linear(collectFlowerSegment2Start, collectFlowerSegment2End)));
+        return Paths.curve(shootPath, collectFlowerControl1, collectFlower).constant(collectFlower);
     }
 
     public Path shootPath0() {
-        return Paths.line(shootPath0Start, shootPath0).linear(shootPath0Start, shootPath0);
+        return Paths.curve(collectFlower, shootPath0Control1, shootPath0).constant(shootPath0);
     }
 
     private void captureRobotState() {
