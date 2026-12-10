@@ -739,6 +739,7 @@ public class TeleBlueV5 extends LinearOpMode {
         telemetry.addLine("----------FLYWHEEL----------");
         telemetry.addData("Auto-adjust", flywheelAutoAdjust);
         telemetry.addData("BackRPM", "%.0f", diagnosticBackRpm);
+        telemetry.addData("Back error (RPM)", "%.2f", diagnosticBackTargetRpm - diagnosticBackRpm);
         telemetry.update();
     }
 
