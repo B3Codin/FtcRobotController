@@ -107,7 +107,6 @@ public class AutoV4 extends LinearOpMode {
                 shoot(true),
                 instant(() -> setIntakePower(INTAKE_POWER)),
                 followAndCollect(follower, collectGarden(), GARDEN_COLLECTION_SECONDS),
-                instant(() -> setIntakePower(0.0)),
                 follow(follower, shootPath()),
                 waitMs(10000), // Let the other team tip before the second shot.
                 shoot(),
@@ -117,7 +116,6 @@ public class AutoV4 extends LinearOpMode {
                 }),
                 waitMs(500), // Give the flower servo time to lower before driving.
                 followAndCollect(follower, collectFlower(), FLOWER_COLLECTION_SECONDS),
-                instant(() -> setIntakePower(0.0)),
                 follow(follower, shootPath0()),
                 instant(() -> flowerServo.setPosition(FLOWER_UP_POSITION)),
                 shoot(),

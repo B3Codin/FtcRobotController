@@ -113,12 +113,10 @@ public class AutoV2 extends LinearOpMode {
                 }),
                 // Each helper waits the full collection window after arrival, then stops following.
                 followAndCollect(follower, collectFlower(), FLOWER_COLLECTION_SECONDS),
-                instant(() -> setIntakePower(0.0)),
                 follow(follower, shootPath()),
                 shoot(),
                 instant(() -> setIntakePower(INTAKE_POWER)),
                 followAndCollect(follower, collectFlower0(), FLOWER_COLLECTION_SECONDS),
-                instant(() -> setIntakePower(0.0)),
                 follow(follower, shootPath0()),
                 shoot(),
                 instant(() -> flowerServo.setPosition(FLOWER_UP_POSITION)),
