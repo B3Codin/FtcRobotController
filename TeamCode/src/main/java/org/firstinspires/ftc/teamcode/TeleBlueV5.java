@@ -52,7 +52,7 @@ public class TeleBlueV5 extends LinearOpMode {
     public static volatile double TURRET_P = SmoothTurretController.DEFAULT_P;
     public static volatile double TURRET_I = 0.0;
     public static volatile double TURRET_D = SmoothTurretController.DEFAULT_D;
-    public static volatile double TURRET_F = 0.08;
+    public static volatile double TURRET_F = 0.07;
     // Breakaway power is a brief pulse, not a permanent floor during approach/braking.
     static final double DEFAULT_TURRET_MIN_SPEED = 0.0;
     public static volatile double TURRET_MIN_SPEED = DEFAULT_TURRET_MIN_SPEED;
@@ -110,7 +110,6 @@ public class TeleBlueV5 extends LinearOpMode {
     // Matches the tested direction in RollerTest; the right motor is reversed.
     private static final double INTAKE_ROLLER_POWER = -1.0;
     private static final double OUTTAKE_ROLLER_POWER = 0.5;
-    static final BallColor OPPONENT_COLOR = BallColor.RED;
     // ColorSenseTest calibration, applied to every hue.
     private static final float COLOR_GAIN = 2.0f;
     private static final float MIN_COLOR_SIGNAL = 0.005f;
@@ -146,6 +145,7 @@ public class TeleBlueV5 extends LinearOpMode {
     private FieldGoal diagnosticGoal = FieldGoal.forRobotX(START_X_MM);
     private double diagnosticPower;
     private boolean diagnosticFlywheelsEnabled, diagnosticBlockerOpen;
+    private boolean flywheelAutoAdjust = true;
     private double diagnosticRollerPower;
     private double diagnosticShooterSampleAt = Double.NaN;
     private double diagnosticBatteryVoltage = Double.NaN;
@@ -216,58 +216,23 @@ public class TeleBlueV5 extends LinearOpMode {
             ElapsedTime clock = new ElapsedTime();
 
             telemetry.setMsTransmissionInterval(100);
-            telemetry.addLine("Left stick: field-relative drive | Right stick X: turn");
-            telemetry.addLine("Drive starts with 90 degrees clockwise offset | A: zero driver heading");
-            telemetry.addLine("LB: toggle intake | Hold RB: outtake");
-            telemetry.addLine("Gamepad2 LB/RB: manual turret left/right | Both: stop/clear fault");
-            telemetry.addLine("Gamepad2 D-pad Up: toggle auto aim | D-pad Down: zero turret and restart auto aim");
-            telemetry.addLine("Gamepad2 A: home turret right at 0.2 until magnet; stops with auto aim off");
-            telemetry.addData("Left turret connection", leftTurretServo.getConnectionInfo());
-            telemetry.addData("Right turret connection", rightTurretServo.getConnectionInfo());
-            telemetry.addLine("X: toggle flywheels on/off | B: toggle intake up/down | Hold Y: open blocker");
-            telemetry.addLine("Intake starts DOWN; intake uses full power, outtake uses half power.");
-            telemetry.addLine("D-pad Left: toggle flower up/down; flower starts UP.");
-            telemetry.addLine("Opponent red balls trigger outtake for at least 0.5 seconds and while visible.");
-            telemetry.addLine("Other colors raise the intake after " + ColorConfirmation.REQUIRED_SECONDS + " seconds.");
-            telemetry.addLine("Color lost: lower intake | B: manual intake toggle | Y: blocker only.");
-            telemetry.addLine("LB/RB run rollers with the intake UP or DOWN. Held RB overrides intake.");
-            telemetry.addLine("Keep robot still during INIT for odometry calibration.");
-            telemetry.update();
+            telemetry.setCaptionValueSeparator(": ");
             while (opModeInInit()) {
                 if (!sampleSensors()) return;
                 Pose2D pose = odo.getPosition();
-                telemetry.addLine("INIT: keep robot still until odometry calibration finishes.");
-                telemetry.addData("Auto handoff", handoffStatus);
-                if (savedAutoState == null) {
-                    telemetry.addLine("Point turret straight ahead (0 degrees) before START.");
-                } else {
-                    telemetry.addData("Saved turret angle (Degrees)", "%.2f", savedAutoState.turretAngleDegrees);
-                    telemetry.addData("Saved state age (s)", "%.1f",
-                            (System.currentTimeMillis() - savedAutoState.savedAtMillis) / 1000.0);
-                    telemetry.addLine("Leave robot and turret at their autonomous ending positions.");
-                }
-                telemetry.addLine("START establishes the turret reference, then aims at the goal at 0.3.");
-                telemetry.addData("Odometry status", odo.getDeviceStatus());
-                telemetry.addData("Starting field pose applied", startingPose.initialized);
-                telemetry.addData("Distance (m) X", "%.3f", pose.getX(DistanceUnit.METER));
-                telemetry.addData("Distance (m) Y", "%.3f", pose.getY(DistanceUnit.METER));
-                telemetry.addData("Heading (Degrees)", "%.1f", pose.getHeading(AngleUnit.DEGREES));
-                double idealTheta = calculateAndReportTurretTarget(pose);
-                addTurretTelemetry(turret, idealTheta);
+                calculateTurretTarget(pose);
                 sampleShooterDiagnostics(frontTicksPerSecondPerRPM, backTicksPerSecondPerRPM);
                 writeDiagnostics("SAMPLE", false);
-                telemetry.addData("Battery (V)", "%.2f", diagnosticBatteryVoltage);
-                telemetry.addData("Turret CSV", diagnosticLog.status());
-                telemetry.update();
+                reportDriverTelemetry();
                 idle();
             }
             waitForStart();
             if (isStopRequested()) return;
             // Capture fresh pose/encoder samples together, never an old INIT encoder reading.
             if (!sampleSensors()) return;
-            turret.onStart(sampledTurretTicks, clock.seconds(), gamepad2.dpad_up, gamepad2.dpad_down,
+            turret.onStart(sampledTurretTicks, clock.seconds(), gamepad2.x, false,
                     gamepad2.a, savedAutoState);
-            calculateAndReportTurretTarget(odo.getPosition());
+            calculateTurretTarget(odo.getPosition());
             diagnosticPhase = "ACTIVE";
             sampleShooterDiagnostics(frontTicksPerSecondPerRPM, backTicksPerSecondPerRPM);
             writeDiagnostics("START", true);
@@ -282,6 +247,8 @@ public class TeleBlueV5 extends LinearOpMode {
             boolean flowerUp = true;
             DriverHeading driverHeading = new DriverHeading();
             boolean flywheelsEnabled = false;
+            FlywheelSpeed.TeleopControl flywheelSpeed = new FlywheelSpeed.TeleopControl(
+                    gamepad2.dpad_up, gamepad2.dpad_down, gamepad2.y);
             IntakeControl intake = new IntakeControl();
             BallRejection rejection = new BallRejection();
             float[] hsv = new float[3];
@@ -294,8 +261,8 @@ public class TeleBlueV5 extends LinearOpMode {
                 boolean y = gamepad1.y;
                 boolean leftBumper = gamepad1.left_bumper;
                 boolean rightBumper = gamepad1.right_bumper;
-                boolean toggleTracking = gamepad2.dpad_up;
-                boolean zeroTurret = gamepad2.dpad_down;
+                boolean toggleTracking = gamepad2.x;
+                boolean zeroTurret = false; // D-pad Down now adjusts flywheel RPM; A homes the turret.
                 boolean homeTurret = gamepad2.a;
                 boolean toggleFlower = gamepad1.dpad_left;
                 boolean turretLeft = gamepad2.left_bumper;
@@ -307,11 +274,6 @@ public class TeleBlueV5 extends LinearOpMode {
                 if (toggleFlower && !previousFlowerToggle) {
                     flowerUp = !flowerUp;
                     flowerServo.setPosition(flowerUp ? FLOWER_UP_POSITION : FLOWER_DOWN_POSITION);
-                }
-                if (!startingPose.initialized) {
-                    // Only field-relative drive/aim need the starting pose. Keep
-                    // mechanism inputs and turret recovery available while waiting.
-                    telemetry.addLine("Keep robot still: waiting for starting field pose.");
                 }
                 Pose2D pose = odo.getPosition();
                 boolean driverHeadingChanged = a && !previousA;
@@ -339,15 +301,15 @@ public class TeleBlueV5 extends LinearOpMode {
                 int blue = scaleColorChannel(colors.blue, peak);
                 boolean colorDetected = detectsColor(colors);
                 BallColor ballColor = BallColor.classify(colorDetected, red, green, blue, hsv);
-                boolean opponentDetected = ballColor == OPPONENT_COLOR;
+                boolean rejectedBallDetected = BallRejection.shouldReject(ballColor);
                 double ballSampleTime = clock.seconds();
-                intake.update(colorDetected && !opponentDetected, ballSampleTime, b);
+                intake.update(colorDetected && !rejectedBallDetected, ballSampleTime, b);
                 double indicatorPosition = ballColor.indicatorPosition(intake.colorConfirmed ? RGB_GREEN : RGB_PURPLE);
                 for (ServoImplEx indicator : indicators) {
                     indicator.setPosition(indicatorPosition);
                 }
 
-                double rollerPower = rejection.rollerPower(opponentDetected, ballSampleTime,
+                double rollerPower = rejection.rollerPower(rejectedBallDetected, ballSampleTime,
                         rollers.update(leftBumper, rightBumper), OUTTAKE_ROLLER_POWER);
                 rollLeft.setPower(rollerPower);
                 rollRight.setPower(rollerPower);
@@ -355,7 +317,7 @@ public class TeleBlueV5 extends LinearOpMode {
                 intakeLeft.setPosition(intake.intakeUp ? INTAKE_LEFT_UP_POSITION : INTAKE_LEFT_DOWN_POSITION);
                 intakeRight.setPosition(intake.intakeUp ? INTAKE_RIGHT_UP_POSITION : INTAKE_RIGHT_DOWN_POSITION);
 
-                double idealTheta = calculateAndReportTurretTarget(pose);
+                double idealTheta = calculateTurretTarget(pose);
                 GoBildaPinpointDriver.DeviceStatus odoStatus = odo.getDeviceStatus();
                 OdometryHealth odometry = OdometryHealth.UNAVAILABLE;
                 if (startingPose.initialized) {
@@ -376,64 +338,37 @@ public class TeleBlueV5 extends LinearOpMode {
                 if (x && !previousX) {
                     flywheelsEnabled = !flywheelsEnabled;
                 }
-                double frontFlywheelTargetRpm = flywheelsEnabled ? FLY_FRONT_TARGET_RPM : 0.0;
-                double backFlywheelTargetRpm = flywheelsEnabled ? FLY_BACK_TARGET_RPM : 0.0;
-                if (flywheelsEnabled) {
+                double requestedBackRpm = flywheelSpeed.update(
+                        gamepad2.dpad_up, gamepad2.dpad_down, gamepad2.y,
+                        automaticBackTargetRpm(pose), FLY_BACK_TARGET_RPM);
+                FLY_BACK_TARGET_RPM = flywheelSpeed.manualTargetRpm;
+                flywheelAutoAdjust = flywheelSpeed.automatic;
+                double requestedFrontRpm = flywheelSpeed.automatic ? FlywheelSpeed.frontAutoTargetRpm()
+                        : FlywheelSpeed.validFrontTargetRpm(FLY_FRONT_TARGET_RPM);
+                boolean flywheelTargetsValid = Double.isFinite(requestedFrontRpm) && Double.isFinite(requestedBackRpm);
+                boolean runFlywheels = flywheelsEnabled && flywheelTargetsValid;
+                double frontFlywheelTargetRpm = runFlywheels ? requestedFrontRpm : 0.0;
+                double backFlywheelTargetRpm = runFlywheels ? requestedBackRpm : 0.0;
+                if (runFlywheels) {
                     flyFront.setVelocity(frontFlywheelTargetRpm * frontTicksPerSecondPerRPM);
                     flyBack.setVelocity(backFlywheelTargetRpm * backTicksPerSecondPerRPM);
                 } else {
                     flyFront.setPower(0.0);
                     flyBack.setPower(0.0);
                 }
-                if (diagnosticFlywheelsEnabled != flywheelsEnabled
-                        || diagnosticFrontTargetRpm != frontFlywheelTargetRpm
-                        || diagnosticBackTargetRpm != backFlywheelTargetRpm) {
+                // In-band checks below follow the live target without resetting on odometry noise.
+                if (diagnosticFlywheelsEnabled != runFlywheels) {
                     flywheelsInBandSince = Double.NaN;
                     diagnosticFlywheelsReady = false;
                 }
-                diagnosticFlywheelsEnabled = flywheelsEnabled;
+                diagnosticFlywheelsEnabled = runFlywheels;
                 diagnosticFrontTargetRpm = frontFlywheelTargetRpm;
                 diagnosticBackTargetRpm = backFlywheelTargetRpm;
                 sampleShooterDiagnostics(frontTicksPerSecondPerRPM, backTicksPerSecondPerRPM);
                 if (driverHeadingChanged) writeDiagnostics("DRIVER_HEADING_RESET", true);
                 writeDiagnostics(turretZeroed ? "TURRET_ZERO_RESET" : "SAMPLE", turretZeroed);
 
-                telemetry.addData("Color detected", colorDetected);
-                telemetry.addData("Ball color", ballColor);
-                telemetry.addData("Ball confirmed (" + ColorConfirmation.REQUIRED_SECONDS + " seconds)", intake.colorConfirmed);
-                telemetry.addData("Ball RGB (0-255, peak-scaled)", "R %d | G %d | B %d", red, green, blue);
-                telemetry.addData("Intake", intake.intakeUp ? "UP" : "DOWN");
-                telemetry.addData("Flower (D-pad Left)", flowerUp ? "UP" : "DOWN");
-                telemetry.addData("Auto intake raise", intake.autoRaiseArmed ? "Ready for next ball" : "Waiting for sensor to clear");
-                telemetry.addData("Intake rollers toggled on", rollers.intakeEnabled);
-                telemetry.addLine("LB: toggle intake rollers | Hold RB: outtake");
-                telemetry.addData("Distance (m) X", "%.3f", pose.getX(DistanceUnit.METER));
-                telemetry.addData("Distance (m) Y", "%.3f", pose.getY(DistanceUnit.METER));
-                telemetry.addData("Heading (Degrees)", "%.1f", pose.getHeading(AngleUnit.DEGREES));
-                telemetry.addData("Driver heading (Degrees)", "%.1f", Math.toDegrees(heading));
-                addTurretTelemetry(turret, idealTheta);
-                telemetry.addData("Turret CSV", diagnosticLog.status());
-                telemetry.addData("Odometry status", odo.getDeviceStatus());
-                telemetry.addLine("Gamepad1 A: zero driver heading | Gamepad2 D-pad Up: toggle auto aim / off-on to retry");
-                telemetry.addLine("Gamepad2 D-pad Down: set current turret position to 0 degrees and restart auto aim");
-                telemetry.addLine("Gamepad2 A: home right to magnet at 0.2; LB/RB or D-pad cancels homing");
-                if ("REAR_TRAVEL_PAUSE".equals(turret.controller.phase)) {
-                    telemetry.addLine("Auto aim waiting for goal to clear rear limit; then returns through allowed travel automatically.");
-                }
-                if ("WAITING_FOR_ODOMETRY".equals(turret.controller.phase)) {
-                    telemetry.addLine("Auto aim paused for a Pinpoint bad read; resumes after two good readings.");
-                }
-                telemetry.addLine("Gamepad2 LB/RB: manual (cancels auto) | Both: stop/clear fault");
-                telemetry.addData("Turret LB / RB", "%b / %b", turretLeft, turretRight);
-                telemetry.addData("Turret commanded power (both servos)", "%.2f", turretPower);
-                telemetry.addData("Battery (V)", "%.2f", diagnosticBatteryVoltage);
-                telemetry.addData("Shooter", !flywheelsEnabled ? "OFF"
-                        : diagnosticFlywheelsReady ? "Flywheels ready" : "Waiting for flywheel speed");
-                telemetry.addData("Front wheel RPM (actual / target)", "%.0f / %.0f",
-                        diagnosticFrontRpm, frontFlywheelTargetRpm);
-                telemetry.addData("Rear wheel RPM (actual / target)", "%.0f / %.0f",
-                        diagnosticBackRpm, backFlywheelTargetRpm);
-                telemetry.update();
+                reportDriverTelemetry();
 
                 previousA = a;
                 previousX = x;
@@ -469,7 +404,17 @@ public class TeleBlueV5 extends LinearOpMode {
         }
     }
 
-    private double calculateAndReportTurretTarget(Pose2D pose) {
+    private double automaticBackTargetRpm(Pose2D pose) {
+        if (!startingPose.initialized || odo.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY) {
+            return Double.NaN;
+        }
+        double robotX = pose.getX(DistanceUnit.MM);
+        double robotY = pose.getY(DistanceUnit.MM);
+        FieldGoal goal = FieldGoal.forRobotX(robotX);
+        return FlywheelSpeed.backTargetRpm(robotX, robotY, goal.xMm, goal.yMm);
+    }
+
+    private double calculateTurretTarget(Pose2D pose) {
         diagnosticPose = pose;
         double robotX = pose.getX(DistanceUnit.MM);
         double robotY = pose.getY(DistanceUnit.MM);
@@ -480,11 +425,6 @@ public class TeleBlueV5 extends LinearOpMode {
         diagnosticTarget = target.idealTheta;
         diagnosticGoal = goal;
 
-        telemetry.addData("Field robot X / Y (mm)", "%.1f / %.1f", robotX, robotY);
-        telemetry.addData("Selected goal", goal == FieldGoal.redBackGoal ? "Back" : "Front");
-        telemetry.addData("Goal X / Y (mm)", "%.1f / %.1f", goal.xMm, goal.yMm);
-        telemetry.addData("Turret pivot X / Y (mm)", "%.1f / %.1f", target.pivotX, target.pivotY);
-        telemetry.addData("Turret desired angle (Degrees)", "%.2f", target.idealTheta);
         return target.idealTheta;
     }
 
@@ -630,7 +570,7 @@ public class TeleBlueV5 extends LinearOpMode {
                 turret.angleDegrees(), diagnosticTarget, diagnosticTarget - turret.angleDegrees(), diagnosticPower,
                 turret.trackingRequested, turret.trackingActive, diagnosticOdometryStatus,
                 isStopRequested(), Thread.currentThread().isInterrupted(),
-                gamepad2.left_bumper, gamepad2.right_bumper, gamepad2.dpad_up, gamepad1.a,
+                gamepad2.left_bumper, gamepad2.right_bumper, gamepad2.x, gamepad1.a,
                 -gamepad1.left_stick_y, gamepad1.left_stick_x, gamepad1.right_stick_x,
                 TURRET_P, TURRET_I, TURRET_D, TURRET_F, TURRET_MIN_SPEED, TURRET_MAX_SPEED,
                 TURRET_TOLERANCE_DEGREES, turret.controller.getVelocity(), turret.controller.phase,
@@ -650,7 +590,7 @@ public class TeleBlueV5 extends LinearOpMode {
                 + "raw_encoder_ticks,encoder_read_valid,reference_ticks,signed_ticks,reference_cw_deg,"
                 + "reference_established,starting_pose_confirmed,turret_cw_deg,target_cw_deg,error_deg,"
                 + "commanded_power,auto_requested,tracking_active,odometry_status,stop_requested,thread_interrupted,"
-                + "g2_left_bumper,g2_right_bumper,g2_dpad_up,g1_a_reset_driver_heading,drive_forward,drive_right,drive_turn,"
+                + "g2_left_bumper,g2_right_bumper,g2_x_auto_aim,g1_a_reset_driver_heading,drive_forward,drive_right,drive_turn,"
                 + "turret_p,turret_i,turret_d,turret_f,min_power,max_power,tolerance_deg,"
                 + "turret_velocity_deg_s,motion_phase,start_power,start_pulse_s,coast_lookahead_s,"
                 + "flywheels_enabled,roller_power,blocker_open,"
@@ -792,24 +732,22 @@ public class TeleBlueV5 extends LinearOpMode {
         }
     }
 
-    private void addTurretTelemetry(TurretTracking turret, double idealTheta) {
-        telemetry.addData("Turret auto requested", turret.trackingRequested);
-        telemetry.addData("Turret magnet detected", sampledMagnetDetected);
-        telemetry.addData("Turret magnet angle (Degrees)", TURRET_MAGNET_ANGLE_DEGREES);
-        telemetry.addData("Turret reference", turret.referenceEstablished
-                ? turret.referenceSource : "Not captured");
-        telemetry.addData("Turret state", turret.state());
-        telemetry.addData("Turret angle (Degrees)", "%.2f", turret.angleDegrees());
-        telemetry.addData("Turret velocity (deg/s)", "%.2f", turret.controller.getVelocity());
-        telemetry.addData("Turret motion phase", turret.controller.phase);
-        telemetry.addData("Turret aim error (Degrees)", "%.2f", idealTheta - turret.angleDegrees());
-        telemetry.addData("Turret encoder ticks (from reference)", turret.signedTicks);
-        telemetry.addData("Turret controller target (Degrees)", "%.2f", turret.controller.getTargetDegrees());
-        telemetry.addData("Turret P / I / D / F", "%.5f / %.5f / %.5f / %.3f",
-                TURRET_P, TURRET_I, TURRET_D, TURRET_F);
-        telemetry.addData("Turret min / max speed (power)", "%.3f / %.3f",
-                TURRET_MIN_SPEED, TURRET_MAX_SPEED);
-        telemetry.addData("Turret tolerance (+/- degrees)", "%.2f", TURRET_TOLERANCE_DEGREES);
+    private void reportDriverTelemetry() {
+        telemetry.clearAll();
+        telemetry.addLine("----------ROBOT-POSITION----------");
+        telemetry.addData("X, Y, H (mm)", "(%.1f, %.1f, %.1f)",
+                diagnosticPose.getX(DistanceUnit.MM), diagnosticPose.getY(DistanceUnit.MM),
+                diagnosticPose.getHeading(AngleUnit.DEGREES));
+        telemetry.addLine("");
+        telemetry.addLine("----------TURRET-----------");
+        telemetry.addData("Auto-aim", turret.trackingRequested);
+        telemetry.addData("Error", "%.2f",
+                AngleUnit.normalizeDegrees(diagnosticTarget - turret.angleDegrees()));
+        telemetry.addLine("");
+        telemetry.addLine("----------FLYWHEEL----------");
+        telemetry.addData("Auto-adjust", flywheelAutoAdjust);
+        telemetry.addData("BackRPM", "%.0f", diagnosticBackRpm);
+        telemetry.update();
     }
 
     /** Hardware-independent input handling around the existing turret controller. */
@@ -956,8 +894,8 @@ public class TeleBlueV5 extends LinearOpMode {
 
     /** V3 pulse/approach controller with automatic recovery from read and rear-travel pauses. */
     static final class SmoothTurretController {
-        static final double DEFAULT_P = 0.0075;
-        static final double DEFAULT_D = 0.0015;
+        static final double DEFAULT_P = 0.028;
+        static final double DEFAULT_D = 0.0;
         static final double DEFAULT_MAX_POWER = 0.35;
         static final double START_POWER = 0.20;
         static final double START_PULSE_SECONDS = 0.06;

@@ -77,12 +77,15 @@ public final class TeleV4AllianceTest {
                 "Coincident back-goal pivot in the blue frame does not produce an aim direction");
     }
 
-    private static void opponentBalls() {
+    private static void rejectedBalls() {
         float[] hsv = new float[3];
         BallColor red = BallColor.classify(true, 255, 63, 42, hsv);
         BallColor blue = BallColor.classify(true, 29, 35, 255, hsv);
-        expect(red == TeleBlueV4.OPPONENT_COLOR && blue == TeleRedV4.OPPONENT_COLOR,
-                "Each TeleOp rejects the opposing color");
+        expect(red == BallColor.RED && blue == BallColor.BLUE, "Recognize both nectar colors");
+        expect(BallRejection.shouldReject(red) && BallRejection.shouldReject(blue),
+                "Both alliances reject red and blue nectar");
+        expect(!BallRejection.shouldReject(BallColor.YELLOW), "Yellow is not rejected");
+        expect(!BallRejection.shouldReject(BallColor.UNKNOWN), "Unknown color is not rejected");
         expect(BallColor.classify(true, 255, 235, 15, hsv) == BallColor.YELLOW,
                 "Yellow is accepted on both alliances");
         expect(BallColor.classify(false, 255, 0, 0, hsv) == BallColor.UNKNOWN,
@@ -93,7 +96,7 @@ public final class TeleV4AllianceTest {
 
         BallRejection rejection = new BallRejection();
         near(rejection.rollerPower(false, 0, -1, 0.5), -1, "Normal intake while clear");
-        near(rejection.rollerPower(true, 1, -1, 0.5), 0.5, "Reverse on the first opponent sample");
+        near(rejection.rollerPower(true, 1, -1, 0.5), 0.5, "Reverse on the first rejected sample");
         near(rejection.rollerPower(false, 1.1, -1, 0.5), 0.5, "Brief detection still gets a full outtake");
         near(rejection.rollerPower(false, 1.5, -1, 0.5), -1, "Restore intake at half a second if clear");
         near(rejection.rollerPower(true, 2, 0, 0.5), 0.5, "A new ball starts a fresh outtake even from idle");
@@ -101,7 +104,7 @@ public final class TeleV4AllianceTest {
         near(rejection.rollerPower(true, 2.5, -1, 0.5), 0.5, "Still visible at the half-second boundary");
         near(rejection.rollerPower(true, 10, -1, 0.5), 0.5, "Persistent color keeps outtake running");
         near(rejection.rollerPower(false, 10.01, 0, 0.5), 0, "Clearing after a long sighting restores driver control");
-        near(rejection.rollerPower(true, 11, -1, 0.5), 0.5, "Next opponent starts a fresh minimum");
+        near(rejection.rollerPower(true, 11, -1, 0.5), 0.5, "Next rejected ball starts a fresh minimum");
         near(rejection.rollerPower(false, 11.25, -1, 0.5), 0.5, "First brief sighting is still ejecting");
         near(rejection.rollerPower(true, 11.375, -1, 0.5), 0.5, "Detect another ball during outtake");
         near(rejection.rollerPower(false, 11.75, -1, 0.5), 0.5, "Second sighting gets its own minimum");
@@ -116,7 +119,7 @@ public final class TeleV4AllianceTest {
     public static void main(String[] args) {
         driverFrames();
         allianceTargets();
-        opponentBalls();
+        rejectedBalls();
         System.out.println("Passed " + checks + " V4 alliance checks.");
     }
 }

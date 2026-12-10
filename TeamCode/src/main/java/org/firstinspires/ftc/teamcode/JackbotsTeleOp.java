@@ -28,8 +28,8 @@ import java.util.List;
 @Configurable
 @TeleOp(name = "JackbotsTeleOp")
 public class JackbotsTeleOp extends LinearOpMode {
-    // Negative power preserves the front flywheel's spin direction.
-    private static final double FLY_FRONT_POWER = -1.0;
+    // Negative RPM preserves the front flywheel's spin direction.
+    public static volatile double FLY_FRONT_TARGET_RPM = -1150.0;
     // Live in Panels under JackbotsTeleOp; negative RPM preserves firing direction.
     public static volatile double FLY_BACK_TARGET_RPM = -2000;
 
@@ -39,10 +39,10 @@ public class JackbotsTeleOp extends LinearOpMode {
 
     // Live in Panels under JackbotsTeleOp. Error is degrees, time is seconds.
     // F is friction feedforward in the direction of error; speeds are servo power (0..1).
-    public static volatile double TURRET_P = 0.005;
+    public static volatile double TURRET_P = 0.028;
     public static volatile double TURRET_I = 0.0;
     public static volatile double TURRET_D = 0.0;
-    public static volatile double TURRET_F = 0.08;
+    public static volatile double TURRET_F = 0.07;
     public static volatile double TURRET_MIN_SPEED = 0.1;
     public static volatile double TURRET_MAX_SPEED = 1.0;
     // Automatic aiming stops within +/- this many degrees of IdealTheta.
@@ -159,16 +159,20 @@ public class JackbotsTeleOp extends LinearOpMode {
             configurePowerMotor(rollLeft, DcMotor.Direction.FORWARD);
             configurePowerMotor(rollRight, DcMotor.Direction.REVERSE);
             configureFlywheel(flyFront, FLY_FRONT_MOTOR_MAX_RPM, FLY_FRONT_MOTOR_GEARING,
-                    DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+                    DcMotor.RunMode.RUN_USING_ENCODER);
             configureFlywheel(flyBack, FLY_BACK_MOTOR_MAX_RPM, FLY_BACK_MOTOR_GEARING,
                     DcMotor.RunMode.RUN_USING_ENCODER);
             flyBack.setVelocityPIDFCoefficients(FLY_BACK_P, 0.0, 0.0, FLY_BACK_F);
+            flyFront.setVelocityPIDFCoefficients(50.0, 0.0, 0.0,
+                    32767.0 / (FLY_FRONT_MOTOR_MAX_RPM * flyFront.getMotorType().getTicksPerRev() / 60.0));
             configurePinpoint();
             configureTurretEncoder();
             ElapsedTime clock = new ElapsedTime();
             TurretTracking turret = new TurretTracking(sampleSensors(), gamepad1.dpad_down);
 
             telemetry.setMsTransmissionInterval(100);
+            telemetry.addLine("Gamepad2 Up/Down: back speed +/-100 RPM | Y: toggle auto RPM (starts ON)");
+            telemetry.addLine("FlywheelSpeed in Panels: adjustable distance equation; Gamepad1 X starts/stops wheels.");
             telemetry.addLine("Left stick: field-relative drive | Right stick X: turn");
             telemetry.addLine("A: reset local X/Y (preserve field aim) | LB: toggle intake | Hold RB: outtake");
             telemetry.addLine("LT/RT: manual turret | Both: stop/clear fault | D-pad Up: toggle auto aim");
@@ -206,6 +210,8 @@ public class JackbotsTeleOp extends LinearOpMode {
             // A held while pressing START must be released/re-pressed to reset X/Y.
             boolean previousA = gamepad1.a, previousX = false;
             boolean flywheelsEnabled = false;
+            FlywheelSpeed.TeleopControl flywheelSpeed = new FlywheelSpeed.TeleopControl(
+                    gamepad2.dpad_up, gamepad2.dpad_down, gamepad2.y);
             IntakeControl intake = new IntakeControl(gamepad1.y);
             RollerControl rollers = new RollerControl(gamepad1.left_bumper);
             double frontTicksPerSecondPerRPM = flyFront.getMotorType().getTicksPerRev()
@@ -287,14 +293,28 @@ public class JackbotsTeleOp extends LinearOpMode {
                 if (x && !previousX) {
                     flywheelsEnabled = !flywheelsEnabled;
                 }
-                double frontFlywheelPower = flywheelsEnabled ? FLY_FRONT_POWER : 0.0;
-                flyFront.setPower(frontFlywheelPower);
-                if (flywheelsEnabled) {
-                    flyBack.setVelocity(FLY_BACK_TARGET_RPM * backTicksPerSecondPerRPM);
+                double requestedBackRpm = flywheelSpeed.update(
+                        gamepad2.dpad_up, gamepad2.dpad_down, gamepad2.y,
+                        automaticBackTargetRpm(pose), FLY_BACK_TARGET_RPM);
+                FLY_BACK_TARGET_RPM = flywheelSpeed.manualTargetRpm;
+                double requestedFrontRpm = flywheelSpeed.automatic ? FlywheelSpeed.frontAutoTargetRpm()
+                        : FlywheelSpeed.validFrontTargetRpm(FLY_FRONT_TARGET_RPM);
+                boolean flywheelTargetsValid = Double.isFinite(requestedFrontRpm) && Double.isFinite(requestedBackRpm);
+                boolean runFlywheels = flywheelsEnabled && flywheelTargetsValid;
+                double frontFlywheelTargetRpm = runFlywheels ? requestedFrontRpm : 0.0;
+                double backFlywheelTargetRpm = runFlywheels ? requestedBackRpm : 0.0;
+                if (runFlywheels) {
+                    flyFront.setVelocity(frontFlywheelTargetRpm * frontTicksPerSecondPerRPM);
+                    flyBack.setVelocity(backFlywheelTargetRpm * backTicksPerSecondPerRPM);
                 } else {
+                    flyFront.setPower(0.0);
                     flyBack.setPower(0.0);
                 }
 
+                telemetry.addData("Flywheel RPM mode", flywheelSpeed.automatic ? "AUTO" : "MANUAL");
+                telemetry.addData("Back RPM selected / auto trim", "%.0f / %+.0f", requestedBackRpm, flywheelSpeed.trimRpm);
+                if (!flywheelTargetsValid) telemetry.addLine("Flywheels stopped: check odometry and RPM settings.");
+                telemetry.addLine("Gamepad2 Up/Down: back speed +/-100 RPM | Y: toggle auto RPM");
                 telemetry.addData("Color detected", colorDetected);
                 telemetry.addData("Ball confirmed (0.25 seconds)", intake.colorConfirmed);
                 telemetry.addData("Ball RGB (0-255, peak-scaled)", "R %d | G %d | B %d", red, green, blue);
@@ -310,8 +330,8 @@ public class JackbotsTeleOp extends LinearOpMode {
                 telemetry.addLine("LT/RT: manual (cancels auto) | Both: stop/clear fault");
                 telemetry.addData("Turret LT / RT", "%b / %b", leftTrigger, rightTrigger);
                 telemetry.addData("Turret commanded power (both servos)", "%.2f", turretPower);
-                telemetry.addData("flyFront power", "%.2f", frontFlywheelPower);
-                telemetry.addData("flyBack Target rpm", "%.0f", FLY_BACK_TARGET_RPM);
+                telemetry.addData("flyFront Target rpm", "%.0f", frontFlywheelTargetRpm);
+                telemetry.addData("flyBack Target rpm", "%.0f", backFlywheelTargetRpm);
                 telemetry.addData("flyFront rpm", "%.1f", flyFront.getVelocity() / frontTicksPerSecondPerRPM);
                 telemetry.addData("flyBack rpm", "%.1f", flyBack.getVelocity() / backTicksPerSecondPerRPM);
                 telemetry.update();
@@ -331,6 +351,16 @@ public class JackbotsTeleOp extends LinearOpMode {
                 indicator.setPosition(RGB_OFF);
             }
         }
+    }
+
+    private double automaticBackTargetRpm(Pose2D pose) {
+        if (!startingPose.initialized || odo.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY) {
+            return Double.NaN;
+        }
+        double robotX = pose.getX(DistanceUnit.MM);
+        double robotY = pose.getY(DistanceUnit.MM);
+        TurretTarget target = new TurretTarget(robotX, robotY, pose.getHeading(AngleUnit.RADIANS));
+        return FlywheelSpeed.backTargetRpm(robotX, robotY, target.goalX, GOAL_Y_MM);
     }
 
     private double calculateAndReportTurretTarget(Pose2D pose) {

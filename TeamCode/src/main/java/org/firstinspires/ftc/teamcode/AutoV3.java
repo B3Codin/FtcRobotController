@@ -39,8 +39,7 @@ public class AutoV3 extends LinearOpMode {
     // Maximum aiming time; finish early when the turret reaches its angle tolerance.
     public static volatile double AIM_TIMEOUT_SECONDS = 2.0;
     public static volatile double BLOCKER_TIME_SECONDS = 1.0;
-    public static volatile double FLY_FRONT_TARGET_RPM = -965;
-    public static volatile double FLY_BACK_TARGET_RPM = -1875;
+    // Front RPM and the back distance equation are adjustable in Panels under FlywheelSpeed.
     // Both encoder speeds must stay within these RPM tolerances before opening.
     public static volatile double FLY_FRONT_READY_TOLERANCE_RPM = 75;
     public static volatile double FLY_BACK_READY_TOLERANCE_RPM = 100;
@@ -71,7 +70,7 @@ public class AutoV3 extends LinearOpMode {
     private int turretZeroTicks;
     private AutoTeleopState lastRobotState;
     private double shotTargetDegrees;
-    // Compare against the exact RPMs commanded at START, even if Panels changes later.
+    // Compare against the exact RPMs captured for this shot, even if Panels changes later.
     private double commandedFrontRpm, commandedBackRpm;
     private final ElapsedTime clock = new ElapsedTime();
     private final JackbotsTeleOpv3.SmoothTurretController turretController =
@@ -81,7 +80,7 @@ public class AutoV3 extends LinearOpMode {
     // Pedro paths stay in inches. This seeds Pinpoint at the actual robot start,
     // equivalent to (1524 mm, 3352.8 mm, 90 degrees) in Pedro's field axes.
     // The aim/TeleOp frame rotates that heading to 0 degrees.
-    private final Pose start = poseFactory.of(60, 132, 90);
+    private final Pose start = poseFactory.of(60, 132, 270);
     private final Pose leave = poseFactory.of(60, 120, 270);
     private final Pose collectFlower = poseFactory.of(46.8521, 126.5, 90);
     private final Pose collectFlowerControl1 = poseFactory.of(45.1281, 106.4071, 0);
@@ -129,6 +128,8 @@ public class AutoV3 extends LinearOpMode {
                     // Keep the rollers running while aiming and waiting for flywheel readiness.
                     blockServo.setPosition(BLOCK_CLOSED_POSITION);
                     beginAim();
+                    // Evaluate at command execution, after arriving at this shooting position.
+                    setShotFlywheelSpeeds();
                     aimTimer.reset();
                 })
                 .setExecute(this::updateAim)
@@ -191,10 +192,7 @@ public class AutoV3 extends LinearOpMode {
             clearBulkCaches();
             turretZeroTicks = readTurretTicks();
             captureRobotState();
-            commandedFrontRpm = FLY_FRONT_TARGET_RPM;
-            commandedBackRpm = FLY_BACK_TARGET_RPM;
-            flyFront.setVelocity(commandedFrontRpm * flyFront.getMotorType().getTicksPerRev() / 60.0);
-            flyBack.setVelocity(commandedBackRpm * flyBack.getMotorType().getTicksPerRev() / 60.0);
+            setShotFlywheelSpeeds();
             setIntakePower(INTAKE_POWER);
             schedule(autoRoutine());
 
@@ -276,6 +274,7 @@ public class AutoV3 extends LinearOpMode {
     }
 
     private void reportPosition() {
+        telemetry.addData("Shot front / back target RPM", "%.0f / %.0f", commandedFrontRpm, commandedBackRpm);
         Pose fieldPose = follower.pose();
         telemetry.addData("Field position", "(%.2fmm, %.2fmm, %.2fdeg)",
                 fieldPose.x() * AutoGeometry.MM_PER_INCH, fieldPose.y() * AutoGeometry.MM_PER_INCH,
@@ -288,6 +287,23 @@ public class AutoV3 extends LinearOpMode {
             telemetry.addData("Path number", follower.pathIndex());
         }
         telemetry.update();
+    }
+
+    private void setShotFlywheelSpeeds() {
+        if (odo.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY) {
+            throw new IllegalStateException("Pinpoint is not ready to calculate shooting RPM.");
+        }
+        Pose pose = odometryPose();
+        JackbotsTeleOpv3.FieldGoal goal = JackbotsTeleOpv3.FieldGoal.forRobotX(pose.x());
+        double frontRpm = FlywheelSpeed.frontAutoTargetRpm();
+        double backRpm = FlywheelSpeed.backTargetRpm(pose.x(), pose.y(), goal.xMm, goal.yMm);
+        if (!Double.isFinite(frontRpm) || !Double.isFinite(backRpm) || frontRpm == 0 || backRpm == 0) {
+            throw new IllegalStateException("Invalid shooting pose or FlywheelSpeed settings.");
+        }
+        commandedFrontRpm = frontRpm;
+        commandedBackRpm = backRpm;
+        flyFront.setVelocity(commandedFrontRpm * flyFront.getMotorType().getTicksPerRev() / 60.0);
+        flyBack.setVelocity(commandedBackRpm * flyBack.getMotorType().getTicksPerRev() / 60.0);
     }
 
     private void beginAim() {

@@ -12,13 +12,11 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 /**
  * Runs both encoder velocity loops while gamepad1 A is held (B overrides).
  * Front speed is fixed; back speed follows the distance to the selected field goal.
- * PIDF gains remain live in Panels under PIDTuning; RPM targets are automatic.
+ * PIDF gains are live under PIDTuning; distance coefficients are live under FlywheelSpeed.
  * Initialize at AutoV1's starting position; odometry uses its millimeter field frame.
  */
 @TeleOp(name = "rpmTest", group = "Tuning")
 public class rpmTest extends LinearOpMode {
-    // Negative RPM preserves the existing firing direction.
-    private static final double FRONT_TARGET_RPM = -1150.0;
     private static final Pose FRONT_GOAL_MM = new Pose(1433.0, -1494.0, 0);
     private static final Pose BACK_GOAL_MM = new Pose(2241.0, -1500.0, 0);
     // Same goal-selection boundary as the alliance TeleOps; midfield uses front.
@@ -98,12 +96,10 @@ public class rpmTest extends LinearOpMode {
     static double[] targetRPM(Pose poseMm) {
         if (positionProblem(poseMm) != null) return new double[] {0.0, 0.0};
         Pose goal = selectedGoal(poseMm.x());
-        double dx = poseMm.x() - goal.x();
-        double dy = poseMm.y() - goal.y();
-        // Five-point fit, calibrated at distances of approximately 844..2131 mm.
-        // Reused for the back goal assuming the same height and shooting geometry.
-        double backRPM = -(1561.55 + 0.000162638 * (dx * dx + dy * dy));
-        return new double[] {FRONT_TARGET_RPM, backRPM};
+        double frontRPM = FlywheelSpeed.frontAutoTargetRpm();
+        double backRPM = FlywheelSpeed.backTargetRpm(poseMm.x(), poseMm.y(), goal.x(), goal.y());
+        if (!Double.isFinite(frontRPM) || !Double.isFinite(backRPM)) return new double[] {0.0, 0.0};
+        return new double[] {frontRPM, backRPM};
     }
 
     static Pose selectedGoal(double robotXmm) {

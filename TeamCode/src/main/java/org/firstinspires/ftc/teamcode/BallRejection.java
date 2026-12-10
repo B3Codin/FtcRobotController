@@ -6,11 +6,16 @@ final class BallRejection {
     private double outtakeUntil = Double.NEGATIVE_INFINITY;
     private boolean previouslyDetected;
 
-    double rollerPower(boolean opponentDetected, double now, double driverPower, double outtakePower) {
-        if (opponentDetected && !previouslyDetected) {
+    static boolean shouldReject(BallColor color) {
+        // Neither alliance can collect nectar right now.
+        return color == BallColor.RED || color == BallColor.BLUE;
+    }
+
+    double rollerPower(boolean rejectedBallDetected, double now, double driverPower, double outtakePower) {
+        if (rejectedBallDetected && !previouslyDetected) {
             outtakeUntil = now + MIN_OUTTAKE_SECONDS;
         }
-        previouslyDetected = opponentDetected;
-        return opponentDetected || now < outtakeUntil ? outtakePower : driverPower;
+        previouslyDetected = rejectedBallDetected;
+        return rejectedBallDetected || now < outtakeUntil ? outtakePower : driverPower;
     }
 }

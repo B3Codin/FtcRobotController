@@ -48,10 +48,10 @@ public class TurretAimTest extends LinearOpMode {
     // Live in Panels. Copy tuned values here to preserve them after a restart.
     // Both CR servos drive the SAME turret, so they share one position controller.
     // Defaults match JackbotsTeleOp. PIDF covers the full +/-180 degree travel range.
-    public static volatile double TURRET_P = 0.005;
+    public static volatile double TURRET_P = 0.028;
     public static volatile double TURRET_I = 0.0;
     public static volatile double TURRET_D = 0.0;
-    public static volatile double TURRET_F = 0.08;
+    public static volatile double TURRET_F = 0.07;
     public static volatile double TURRET_MIN_POWER = 0.1;
     public static volatile double TURRET_MAX_POWER = 1.0;
     public static volatile double TURRET_TOLERANCE_DEGREES = 2.0;

@@ -51,7 +51,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
     public static volatile double TURRET_P = SmoothTurretController.DEFAULT_P;
     public static volatile double TURRET_I = 0.0;
     public static volatile double TURRET_D = SmoothTurretController.DEFAULT_D;
-    public static volatile double TURRET_F = 0.08;
+    public static volatile double TURRET_F = 0.07;
     // Breakaway power is a brief pulse, not a permanent floor during approach/braking.
     static final double DEFAULT_TURRET_MIN_SPEED = 0.0;
     public static volatile double TURRET_MIN_SPEED = DEFAULT_TURRET_MIN_SPEED;
@@ -199,6 +199,8 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
             ElapsedTime clock = new ElapsedTime();
 
             telemetry.setMsTransmissionInterval(100);
+            telemetry.addLine("Gamepad2 Up/Down: back speed +/-100 RPM | Y: toggle auto RPM (starts ON)");
+            telemetry.addLine("FlywheelSpeed in Panels: adjustable distance equation; Gamepad1 X starts/stops wheels.");
             telemetry.addLine("Left stick: field-relative drive | Right stick X: turn");
             telemetry.addLine("Drive starts with 90 degrees clockwise offset | A: zero driver heading");
             telemetry.addLine("LB: toggle intake | Hold RB: outtake");
@@ -250,6 +252,8 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
             boolean previousA = gamepad1.a, previousX = false;
             DriverHeading driverHeading = new DriverHeading();
             boolean flywheelsEnabled = false;
+            FlywheelSpeed.TeleopControl flywheelSpeed = new FlywheelSpeed.TeleopControl(
+                    gamepad2.dpad_up, gamepad2.dpad_down, gamepad2.y);
             IntakeControl intake = new IntakeControl();
             RollerControl rollers = new RollerControl(gamepad1.left_bumper);
 
@@ -331,28 +335,39 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                 if (x && !previousX) {
                     flywheelsEnabled = !flywheelsEnabled;
                 }
-                double frontFlywheelTargetRpm = flywheelsEnabled ? FLY_FRONT_TARGET_RPM : 0.0;
-                double backFlywheelTargetRpm = flywheelsEnabled ? FLY_BACK_TARGET_RPM : 0.0;
-                if (flywheelsEnabled) {
+                double requestedBackRpm = flywheelSpeed.update(
+                        gamepad2.dpad_up, gamepad2.dpad_down, gamepad2.y,
+                        automaticBackTargetRpm(pose), FLY_BACK_TARGET_RPM);
+                FLY_BACK_TARGET_RPM = flywheelSpeed.manualTargetRpm;
+                double requestedFrontRpm = flywheelSpeed.automatic ? FlywheelSpeed.frontAutoTargetRpm()
+                        : FlywheelSpeed.validFrontTargetRpm(FLY_FRONT_TARGET_RPM);
+                boolean flywheelTargetsValid = Double.isFinite(requestedFrontRpm) && Double.isFinite(requestedBackRpm);
+                boolean runFlywheels = flywheelsEnabled && flywheelTargetsValid;
+                double frontFlywheelTargetRpm = runFlywheels ? requestedFrontRpm : 0.0;
+                double backFlywheelTargetRpm = runFlywheels ? requestedBackRpm : 0.0;
+                if (runFlywheels) {
                     flyFront.setVelocity(frontFlywheelTargetRpm * frontTicksPerSecondPerRPM);
                     flyBack.setVelocity(backFlywheelTargetRpm * backTicksPerSecondPerRPM);
                 } else {
                     flyFront.setPower(0.0);
                     flyBack.setPower(0.0);
                 }
-                if (diagnosticFlywheelsEnabled != flywheelsEnabled
-                        || diagnosticFrontTargetRpm != frontFlywheelTargetRpm
-                        || diagnosticBackTargetRpm != backFlywheelTargetRpm) {
+                // In-band checks below follow the live target without resetting on odometry noise.
+                if (diagnosticFlywheelsEnabled != runFlywheels) {
                     flywheelsInBandSince = Double.NaN;
                     diagnosticFlywheelsReady = false;
                 }
-                diagnosticFlywheelsEnabled = flywheelsEnabled;
+                diagnosticFlywheelsEnabled = runFlywheels;
                 diagnosticFrontTargetRpm = frontFlywheelTargetRpm;
                 diagnosticBackTargetRpm = backFlywheelTargetRpm;
                 sampleShooterDiagnostics(frontTicksPerSecondPerRPM, backTicksPerSecondPerRPM);
                 if (driverHeadingChanged) writeDiagnostics("DRIVER_HEADING_RESET", true);
                 writeDiagnostics(turretZeroed ? "TURRET_ZERO_RESET" : "SAMPLE", turretZeroed);
 
+                telemetry.addData("Flywheel RPM mode", flywheelSpeed.automatic ? "AUTO" : "MANUAL");
+                telemetry.addData("Back RPM selected / auto trim", "%.0f / %+.0f", requestedBackRpm, flywheelSpeed.trimRpm);
+                if (!flywheelTargetsValid) telemetry.addLine("Flywheels stopped: check odometry and RPM settings.");
+                telemetry.addLine("Gamepad2 Up/Down: back speed +/-100 RPM | Y: toggle auto RPM");
                 telemetry.addData("Color detected", colorDetected);
                 telemetry.addData("Ball confirmed (" + ColorConfirmation.REQUIRED_SECONDS + " seconds)", intake.colorConfirmed);
                 telemetry.addData("Ball RGB (0-255, peak-scaled)", "R %d | G %d | B %d", red, green, blue);
@@ -418,6 +433,16 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                 if (diagnosticLog != null) diagnosticLog.close();
             }
         }
+    }
+
+    private double automaticBackTargetRpm(Pose2D pose) {
+        if (!startingPose.initialized || odo.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY) {
+            return Double.NaN;
+        }
+        double robotX = pose.getX(DistanceUnit.MM);
+        double robotY = pose.getY(DistanceUnit.MM);
+        FieldGoal goal = FieldGoal.forRobotX(robotX);
+        return FlywheelSpeed.backTargetRpm(robotX, robotY, goal.xMm, goal.yMm);
     }
 
     private double calculateAndReportTurretTarget(Pose2D pose) {
@@ -844,8 +869,8 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
 
     /** V3 pulse/approach controller with automatic recovery from read and rear-travel pauses. */
     static final class SmoothTurretController {
-        static final double DEFAULT_P = 0.0075;
-        static final double DEFAULT_D = 0.0015;
+        static final double DEFAULT_P = 0.028;
+        static final double DEFAULT_D = 0.0;
         static final double DEFAULT_MAX_POWER = 0.35;
         static final double START_POWER = 0.20;
         static final double START_PULSE_SECONDS = 0.06;
