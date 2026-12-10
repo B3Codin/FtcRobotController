@@ -42,7 +42,7 @@ public class AutoV5 extends LinearOpMode {
     // Maximum total time to aim and reach flywheel speed before feeding anyway.
     public static volatile double FIRST_SHOOT_TIMEOUT_SECONDS = 4.0;
     public static volatile double SHOOT_TIMEOUT_SECONDS = 3.0;
-    public static volatile double BLOCKER_TIME_SECONDS = 1.0;
+    public static volatile double BLOCKER_TIME_SECONDS = 2.0;
     // Back-wheel RPM target, captured at START and held for the entire autonomous run.
     public static volatile double FLY_BACK_TARGET_RPM = -1700;
     // Back-wheel speed must stay within its RPM tolerance before opening.
