@@ -51,7 +51,7 @@ public class TeleBlueV4 extends LinearOpMode {
     public static volatile double TURRET_P = SmoothTurretController.DEFAULT_P;
     public static volatile double TURRET_I = 0.0;
     public static volatile double TURRET_D = SmoothTurretController.DEFAULT_D;
-    public static volatile double TURRET_F = 0.07;
+    public static volatile double TURRET_F = 0.03;
     // Breakaway power is a brief pulse, not a permanent floor during approach/braking.
     static final double DEFAULT_TURRET_MIN_SPEED = 0.0;
     public static volatile double TURRET_MIN_SPEED = DEFAULT_TURRET_MIN_SPEED;

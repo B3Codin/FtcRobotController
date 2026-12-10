@@ -42,7 +42,7 @@ public class JackbotsTeleOp extends LinearOpMode {
     public static volatile double TURRET_P = 0.028;
     public static volatile double TURRET_I = 0.0;
     public static volatile double TURRET_D = 0.0;
-    public static volatile double TURRET_F = 0.07;
+    public static volatile double TURRET_F = 0.03;
     public static volatile double TURRET_MIN_SPEED = 0.1;
     public static volatile double TURRET_MAX_SPEED = 1.0;
     // Automatic aiming stops within +/- this many degrees of IdealTheta.
