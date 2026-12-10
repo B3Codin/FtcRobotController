@@ -825,7 +825,7 @@ public class JackbotsTeleOpv2 extends LinearOpMode {
 
     /** V2-only pulse/approach controller. Original TeleOp and its shared controller are unchanged. */
     static final class SmoothTurretController {
-        static final double DEFAULT_P = 0.028;
+        static final double DEFAULT_P = 0.012;
         static final double DEFAULT_D = 0.0;
         static final double DEFAULT_MAX_POWER = 0.35;
         static final double START_POWER = 0.20;

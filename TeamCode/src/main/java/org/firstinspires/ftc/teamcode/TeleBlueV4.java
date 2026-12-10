@@ -842,7 +842,7 @@ public class TeleBlueV4 extends LinearOpMode {
 
     /** V3 pulse/approach controller with automatic recovery from read and rear-travel pauses. */
     static final class SmoothTurretController {
-        static final double DEFAULT_P = 0.028;
+        static final double DEFAULT_P = 0.012;
         static final double DEFAULT_D = 0.0;
         static final double DEFAULT_MAX_POWER = 0.35;
         static final double START_POWER = 0.20;

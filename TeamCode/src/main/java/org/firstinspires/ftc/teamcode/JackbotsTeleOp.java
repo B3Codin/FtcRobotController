@@ -39,7 +39,7 @@ public class JackbotsTeleOp extends LinearOpMode {
 
     // Live in Panels under JackbotsTeleOp. Error is degrees, time is seconds.
     // F is friction feedforward in the direction of error; speeds are servo power (0..1).
-    public static volatile double TURRET_P = 0.028;
+    public static volatile double TURRET_P = 0.012;
     public static volatile double TURRET_I = 0.0;
     public static volatile double TURRET_D = 0.0;
     public static volatile double TURRET_F = 0.03;
