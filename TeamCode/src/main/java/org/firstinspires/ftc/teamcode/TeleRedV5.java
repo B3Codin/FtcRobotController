@@ -39,7 +39,6 @@ import java.util.List;
 @TeleOp(name = "TeleRedV5")
 public class TeleRedV5 extends LinearOpMode {
     // Live in Panels under TeleRedV5; negative RPM preserves firing direction.
-    public static volatile double FLY_FRONT_TARGET_RPM = -965;
     public static volatile double FLY_BACK_TARGET_RPM = -1875;
 
     // Same Expansion Hub port and gearing as TurretAimTest. Do not reset the
@@ -93,20 +92,16 @@ public class TeleRedV5 extends LinearOpMode {
     private static final double FLOWER_DOWN_POSITION = 0.52;
 
     // Front: geared 1150 RPM goBILDA Yellow Jacket (nominally 5.2:1). Back: direct-drive 6000 RPM.
-    private static final double FLY_FRONT_MOTOR_GEARING = 1.0 + 46.0 / 11.0;
-    private static final double FLY_FRONT_MOTOR_MAX_RPM = 1150.0;
     private static final double FLY_BACK_MOTOR_GEARING = 1.0;
     private static final double FLY_BACK_MOTOR_MAX_RPM = 6000.0;
     private static final double FLYWHEEL_TICKS_PER_MOTOR_REV = 28.0;
-    // REV Hub velocity gains for both flywheels, with I and D at zero.
-    private static final double FLY_FRONT_P = 60;
+    // REV Hub velocity gains for the back flywheel, with I and D at zero.
     private static final double FLY_BACK_P = 60;
     private static final double FLY_F = 12;
     // Flywheel revolutions per gearbox output revolution.
     private static final double FLYWHEEL_RATIO = 1.0;
     private static final double SHOOTER_SAMPLE_INTERVAL_S = 0.10;
     private static final double SHOOTER_READY_HOLD_S = 0.25;
-    private static final double FRONT_READY_TOLERANCE_RPM = 75;
     private static final double BACK_READY_TOLERANCE_RPM = 100;
     // Matches the tested direction in RollerTest; the right motor is reversed.
     private static final double INTAKE_ROLLER_POWER = -1.0;
@@ -151,7 +146,7 @@ public class TeleRedV5 extends LinearOpMode {
     private double diagnosticShooterSampleAt = Double.NaN;
     private double diagnosticBatteryVoltage = Double.NaN;
     private double diagnosticFrontRpm = Double.NaN, diagnosticBackRpm = Double.NaN;
-    private double diagnosticFrontTargetRpm, diagnosticBackTargetRpm;
+    private double diagnosticFrontPower, diagnosticBackTargetRpm;
     private double flywheelsInBandSince = Double.NaN;
     private boolean diagnosticFlywheelsReady;
 
@@ -207,7 +202,7 @@ public class TeleRedV5 extends LinearOpMode {
             configurePowerMotor(backRight, Constants.drivetrainConfig.backRightDirection.get());
             configurePowerMotor(rollLeft, DcMotor.Direction.FORWARD);
             configurePowerMotor(rollRight, DcMotor.Direction.REVERSE);
-            configureFlywheel(flyFront, FLY_FRONT_MOTOR_MAX_RPM, FLY_FRONT_MOTOR_GEARING, FLY_FRONT_P);
+            AutoV1.FrontFlywheel.configure(flyFront);
             configureFlywheel(flyBack, FLY_BACK_MOTOR_MAX_RPM, FLY_BACK_MOTOR_GEARING, FLY_BACK_P);
             double frontTicksPerSecondPerRPM = flyFront.getMotorType().getTicksPerRev() / (60.0 * FLYWHEEL_RATIO);
             double backTicksPerSecondPerRPM = flyBack.getMotorType().getTicksPerRev() / (60.0 * FLYWHEEL_RATIO);
@@ -344,17 +339,14 @@ public class TeleRedV5 extends LinearOpMode {
                         automaticBackTargetRpm(pose), FLY_BACK_TARGET_RPM);
                 FLY_BACK_TARGET_RPM = flywheelSpeed.manualTargetRpm;
                 flywheelAutoAdjust = flywheelSpeed.automatic;
-                double requestedFrontRpm = flywheelSpeed.automatic ? FlywheelSpeed.frontAutoTargetRpm()
-                        : FlywheelSpeed.validFrontTargetRpm(FLY_FRONT_TARGET_RPM);
-                boolean flywheelTargetsValid = Double.isFinite(requestedFrontRpm) && Double.isFinite(requestedBackRpm);
+                boolean flywheelTargetsValid = Double.isFinite(requestedBackRpm);
                 boolean runFlywheels = flywheelsEnabled && flywheelTargetsValid;
-                double frontFlywheelTargetRpm = runFlywheels ? requestedFrontRpm : 0.0;
+                double frontFlywheelPower = runFlywheels ? 1.0 : 0.0;
                 double backFlywheelTargetRpm = runFlywheels ? requestedBackRpm : 0.0;
+                AutoV1.FrontFlywheel.setEnabled(flyFront, runFlywheels);
                 if (runFlywheels) {
-                    flyFront.setVelocity(frontFlywheelTargetRpm * frontTicksPerSecondPerRPM);
                     flyBack.setVelocity(backFlywheelTargetRpm * backTicksPerSecondPerRPM);
                 } else {
-                    flyFront.setPower(0.0);
                     flyBack.setPower(0.0);
                 }
                 // In-band checks below follow the live target without resetting on odometry noise.
@@ -363,7 +355,7 @@ public class TeleRedV5 extends LinearOpMode {
                     diagnosticFlywheelsReady = false;
                 }
                 diagnosticFlywheelsEnabled = runFlywheels;
-                diagnosticFrontTargetRpm = frontFlywheelTargetRpm;
+                diagnosticFrontPower = frontFlywheelPower;
                 diagnosticBackTargetRpm = backFlywheelTargetRpm;
                 sampleShooterDiagnostics(frontTicksPerSecondPerRPM, backTicksPerSecondPerRPM);
                 if (driverHeadingChanged) writeDiagnostics("DRIVER_HEADING_RESET", true);
@@ -389,7 +381,7 @@ public class TeleRedV5 extends LinearOpMode {
                 }
                 diagnosticFlywheelsEnabled = false;
                 diagnosticFlywheelsReady = false;
-                diagnosticFrontTargetRpm = 0;
+                diagnosticFrontPower = 0;
                 diagnosticBackTargetRpm = 0;
                 diagnosticRollerPower = 0;
                 blockServo.setPosition(BLOCK_CLOSED_POSITION);
@@ -548,8 +540,7 @@ public class TeleRedV5 extends LinearOpMode {
         diagnosticBatteryVoltage = Double.isFinite(voltage) && voltage > 0 ? voltage : Double.NaN;
         diagnosticShooterSampleAt = now;
 
-        boolean inBand = diagnosticFlywheelsEnabled && diagnosticFrontTargetRpm != 0 && diagnosticBackTargetRpm != 0
-                && Math.abs(diagnosticFrontRpm - diagnosticFrontTargetRpm) <= FRONT_READY_TOLERANCE_RPM
+        boolean inBand = diagnosticFlywheelsEnabled && diagnosticBackTargetRpm != 0
                 && Math.abs(diagnosticBackRpm - diagnosticBackTargetRpm) <= BACK_READY_TOLERANCE_RPM;
         if (!inBand) flywheelsInBandSince = Double.NaN;
         else if (Double.isNaN(flywheelsInBandSince)) flywheelsInBandSince = now;
@@ -579,7 +570,7 @@ public class TeleRedV5 extends LinearOpMode {
                 SmoothTurretController.COAST_LOOKAHEAD_SECONDS,
                 diagnosticFlywheelsEnabled, diagnosticRollerPower, diagnosticBlockerOpen,
                 diagnosticBatteryVoltage, diagnosticFrontRpm, diagnosticBackRpm,
-                diagnosticFrontTargetRpm, diagnosticBackTargetRpm, now - diagnosticShooterSampleAt,
+                diagnosticFrontPower, diagnosticBackTargetRpm, now - diagnosticShooterSampleAt,
                 diagnosticFlywheelsReady, gamepad2.dpad_down, gamepad2.a, sampledMagnetDetected,
                 turret.homing, TURRET_MAGNET_ANGLE_DEGREES);
     }
@@ -595,7 +586,7 @@ public class TeleRedV5 extends LinearOpMode {
                 + "turret_p,turret_i,turret_d,turret_f,min_power,max_power,tolerance_deg,"
                 + "turret_velocity_deg_s,motion_phase,start_power,start_pulse_s,coast_lookahead_s,"
                 + "flywheels_enabled,roller_power,blocker_open,"
-                + "battery_voltage_v,fly_front_rpm,fly_back_rpm,fly_front_target_rpm,fly_back_target_rpm,"
+                + "battery_voltage_v,fly_front_rpm,fly_back_rpm,fly_front_power,fly_back_target_rpm,"
                 + "shooter_sample_age_s,flywheels_ready,g2_dpad_down,g2_a_home,magnet_detected,homing,magnet_angle_deg";
         private static final int DETAIL_COLUMNS = HEADER.split(",").length - 4;
         private Writer writer;

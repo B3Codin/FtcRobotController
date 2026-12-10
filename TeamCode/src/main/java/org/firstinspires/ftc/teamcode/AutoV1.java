@@ -42,11 +42,9 @@ public class AutoV1 extends LinearOpMode {
     // Maximum total time to aim and reach flywheel speed before feeding anyway.
     public static volatile double SHOOT_TIMEOUT_SECONDS = 3.0;
     public static volatile double BLOCKER_TIME_SECONDS = 1.0;
-    // Fixed shooting targets, captured at START and held for the entire autonomous run.
-    public static volatile double FLY_FRONT_TARGET_RPM = -1150;
+    // Back-wheel RPM target, captured at START and held for the entire autonomous run.
     public static volatile double FLY_BACK_TARGET_RPM = -1875;
-    // Both encoder speeds must stay within these RPM tolerances before opening.
-    public static volatile double FLY_FRONT_READY_TOLERANCE_RPM = 75;
+    // Back-wheel speed must stay within its RPM tolerance before opening.
     public static volatile double FLY_BACK_READY_TOLERANCE_RPM = 100;
     public static volatile double FLYWHEEL_READY_HOLD_SECONDS = 0.25;
 
@@ -78,8 +76,8 @@ public class AutoV1 extends LinearOpMode {
     private int turretZeroTicks;
     private AutoTeleopState lastRobotState;
     private double shotTargetDegrees = Double.NaN;
-    // Readiness uses the exact RPMs commanded at START, even if Panels changes later.
-    private double commandedFrontRpm, commandedBackRpm;
+    // Readiness uses the back RPM commanded at START, even if Panels changes later.
+    private double commandedBackRpm;
     private final ElapsedTime clock = new ElapsedTime();
     private final JackbotsTeleOpv3.SmoothTurretController turretController =
             new JackbotsTeleOpv3.SmoothTurretController();
@@ -156,10 +154,8 @@ public class AutoV1 extends LinearOpMode {
                 .setExecute(this::updateAim)
                 .setDone(() -> readiness.update(clock.seconds(),
                         Double.isFinite(shotTargetDegrees) && "ALIGNED".equals(turretController.phase),
-                        flyFront.getVelocity() * 60.0 / flyFront.getMotorType().getTicksPerRev(),
                         flyBack.getVelocity() * 60.0 / flyBack.getMotorType().getTicksPerRev(),
-                        commandedFrontRpm, commandedBackRpm,
-                        FLY_FRONT_READY_TOLERANCE_RPM, FLY_BACK_READY_TOLERANCE_RPM,
+                        commandedBackRpm, FLY_BACK_READY_TOLERANCE_RPM,
                         FLYWHEEL_READY_HOLD_SECONDS))
                 .setEnd(condition -> setTurretPower(0.0));
 
@@ -302,25 +298,21 @@ public class AutoV1 extends LinearOpMode {
         positionTimeout.observePath(follower);
         double turretError = lastRobotState == null ? Double.NaN
                 : AngleUnit.normalizeDegrees(shotTargetDegrees - lastRobotState.turretAngleDegrees);
-        double frontError = commandedFrontRpm
-                - flyFront.getVelocity() * 60.0 / flyFront.getMotorType().getTicksPerRev();
         double backError = commandedBackRpm
                 - flyBack.getVelocity() * 60.0 / flyBack.getMotorType().getTicksPerRev();
+        // Front RPM error is N/A because the front wheel runs at fixed power.
         AutoTelemetry.report(telemetry, odometryPose(), positionTimeout.timedOut(),
                 turretError, activeShotReadiness != null && activeShotReadiness.turretTimedOut(),
-                frontError, backError, activeShotReadiness != null && activeShotReadiness.flywheelTimedOut());
+                Double.NaN, backError, activeShotReadiness != null && activeShotReadiness.flywheelTimedOut());
     }
 
     private void startFlywheels() {
-        double frontRpm = FLY_FRONT_TARGET_RPM;
         double backRpm = FLY_BACK_TARGET_RPM;
-        if (!Double.isFinite(frontRpm) || frontRpm >= 0 || frontRpm < -1150
-                || !Double.isFinite(backRpm) || backRpm >= 0 || backRpm < -6000) {
-            throw new IllegalStateException("Invalid fixed flywheel RPM targets.");
+        if (!Double.isFinite(backRpm) || backRpm >= 0 || backRpm < -6000) {
+            throw new IllegalStateException("Invalid fixed back flywheel RPM target.");
         }
-        commandedFrontRpm = frontRpm;
         commandedBackRpm = backRpm;
-        flyFront.setVelocity(commandedFrontRpm * flyFront.getMotorType().getTicksPerRev() / 60.0);
+        FrontFlywheel.setEnabled(flyFront, true);
         flyBack.setVelocity(commandedBackRpm * flyBack.getMotorType().getTicksPerRev() / 60.0);
     }
 
@@ -383,8 +375,8 @@ public class AutoV1 extends LinearOpMode {
             roller.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
             roller.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         }
-        // Same motor gearing and velocity gains as JackbotsTeleOpv3.
-        configureFlywheel(flyFront, 1150.0, 1.0 + 46.0 / 11.0, 60.0);
+        // Front uses full power; back uses the same velocity gains as JackbotsTeleOpv3.
+        AutoV1.FrontFlywheel.configure(flyFront);
         configureFlywheel(flyBack, 6000.0, 1.0, 60.0);
 
         hubs = hardwareMap.getAll(LynxModule.class);
@@ -460,6 +452,7 @@ public class AutoV1 extends LinearOpMode {
             flywheels.reset();
         }
 
+        // Keep the two-wheel RPM contract for AutoNew.
         boolean update(double now, boolean turretAligned, double frontRpm, double backRpm,
                        double frontTargetRpm, double backTargetRpm,
                        double frontToleranceRpm, double backToleranceRpm, double holdSeconds) {
@@ -467,6 +460,18 @@ public class AutoV1 extends LinearOpMode {
             if (!Double.isFinite(now) || !Double.isFinite(startedAt)) return false;
             boolean atSpeed = flywheels.update(now, frontRpm, backRpm, frontTargetRpm, backTargetRpm,
                     frontToleranceRpm, backToleranceRpm, holdSeconds);
+            return finish(now, turretAligned, atSpeed);
+        }
+
+        boolean update(double now, boolean turretAligned, double backRpm,
+                       double backTargetRpm, double backToleranceRpm, double holdSeconds) {
+            if (finished) return true;
+            if (!Double.isFinite(now) || !Double.isFinite(startedAt)) return false;
+            boolean atSpeed = flywheels.update(now, backRpm, backTargetRpm, backToleranceRpm, holdSeconds);
+            return finish(now, turretAligned, atSpeed);
+        }
+
+        private boolean finish(double now, boolean turretAligned, boolean atSpeed) {
             if (now - startedAt >= timeoutSeconds) {
                 turretTimedOut = !turretAligned;
                 flywheelTimedOut = !atSpeed;
@@ -481,7 +486,7 @@ public class AutoV1 extends LinearOpMode {
         boolean flywheelTimedOut() { return flywheelTimedOut; }
     }
 
-    /** Require simultaneous, sustained encoder readiness; a bad sample restarts the hold. */
+    /** Require sustained back-wheel encoder readiness; front runs at fixed power. */
     static final class FlywheelReadiness {
         private double readySince = Double.NaN;
 
@@ -489,11 +494,20 @@ public class AutoV1 extends LinearOpMode {
             readySince = Double.NaN;
         }
 
+        // Legacy RPM-controlled front wheel used by AutoNew.
         boolean update(double now, double frontRpm, double backRpm,
                        double frontTargetRpm, double backTargetRpm,
                        double frontToleranceRpm, double backToleranceRpm, double holdSeconds) {
+            if (!atTarget(frontRpm, frontTargetRpm, frontToleranceRpm)) {
+                reset();
+                return false;
+            }
+            return update(now, backRpm, backTargetRpm, backToleranceRpm, holdSeconds);
+        }
+
+        boolean update(double now, double backRpm, double backTargetRpm,
+                       double backToleranceRpm, double holdSeconds) {
             if (!Double.isFinite(now) || !Double.isFinite(holdSeconds) || holdSeconds < 0.0
-                    || !atTarget(frontRpm, frontTargetRpm, frontToleranceRpm)
                     || !atTarget(backRpm, backTargetRpm, backToleranceRpm)) {
                 reset();
                 return false;
@@ -515,5 +529,29 @@ public class AutoV1 extends LinearOpMode {
             throw new IllegalArgumentException("Shooting durations must be finite and nonnegative.");
         }
         return seconds;
+    }
+
+    /** Full-power front flywheel shared by AutoV1-V5 and the V5 alliance teleops. */
+    static final class FrontFlywheel {
+        private FrontFlywheel() { }
+
+        static void configure(DcMotorEx motor) {
+            motor.setPower(0.0);
+            // Positive power preserves the firing direction of the former negative RPM command.
+            motor.setDirection(DcMotor.Direction.REVERSE);
+            motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+            // Encoder scaling remains available for measured-RPM telemetry only.
+            MotorConfigurationType type = motor.getMotorType().clone();
+            double gearing = 1.0 + 46.0 / 11.0;
+            type.setMaxRPM(1150.0);
+            type.setTicksPerRev(28.0 * gearing);
+            type.setGearing(gearing);
+            motor.setMotorType(type);
+            motor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        }
+
+        static void setEnabled(DcMotorEx motor, boolean enabled) {
+            motor.setPower(enabled ? 1.0 : 0.0);
+        }
     }
 }
