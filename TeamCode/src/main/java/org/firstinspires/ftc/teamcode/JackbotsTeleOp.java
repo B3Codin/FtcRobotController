@@ -78,11 +78,10 @@ public class JackbotsTeleOp extends LinearOpMode {
     private static final double FLY_BACK_MOTOR_GEARING = 1.0;
     private static final double FLY_BACK_MOTOR_MAX_RPM = 6000.0;
     private static final double FLYWHEEL_TICKS_PER_MOTOR_REV = 28.0;
-    // REV Hub velocity gains for the back flywheel. I and D are held at zero.
-    // Copy tuned P/F values from PIDTuning; F starts from the back motor's rated speed.
-    private static final double FLY_BACK_P = 100;
-    private static final double FLY_BACK_F = 32767.0 / (FLY_BACK_MOTOR_MAX_RPM
-            * FLYWHEEL_TICKS_PER_MOTOR_REV * FLY_BACK_MOTOR_GEARING / 60.0);
+    // REV Hub velocity gains for both flywheels. I and D are held at zero.
+    private static final double FLY_FRONT_P = 60;
+    private static final double FLY_BACK_P = 60;
+    private static final double FLY_F = 12;
     // Flywheel revolutions per gearbox output revolution.
     private static final double FLYWHEEL_RATIO = 1.0;
     private static final double HEADING_OFFSET_DEGREES = 0.0;
@@ -162,9 +161,8 @@ public class JackbotsTeleOp extends LinearOpMode {
                     DcMotor.RunMode.RUN_USING_ENCODER);
             configureFlywheel(flyBack, FLY_BACK_MOTOR_MAX_RPM, FLY_BACK_MOTOR_GEARING,
                     DcMotor.RunMode.RUN_USING_ENCODER);
-            flyBack.setVelocityPIDFCoefficients(FLY_BACK_P, 0.0, 0.0, FLY_BACK_F);
-            flyFront.setVelocityPIDFCoefficients(50.0, 0.0, 0.0,
-                    32767.0 / (FLY_FRONT_MOTOR_MAX_RPM * flyFront.getMotorType().getTicksPerRev() / 60.0));
+            flyBack.setVelocityPIDFCoefficients(FLY_BACK_P, 0.0, 0.0, FLY_F);
+            flyFront.setVelocityPIDFCoefficients(FLY_FRONT_P, 0.0, 0.0, FLY_F);
             configurePinpoint();
             configureTurretEncoder();
             ElapsedTime clock = new ElapsedTime();

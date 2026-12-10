@@ -26,6 +26,9 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.configuration.typecontainers.MotorConfigurationType;
 import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.RobotLog;
+
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
@@ -36,8 +39,8 @@ import java.util.List;
 @Autonomous(name = "AutoV1", group = "Autonomous")
 public class AutoV1 extends LinearOpMode {
     // Seconds; adjustable here or in Panels under AutoV1. Read once per shot.
-    // Maximum aiming time; finish early when the turret reaches its angle tolerance.
-    public static volatile double AIM_TIMEOUT_SECONDS = 2.0;
+    // Maximum total time to aim and reach flywheel speed before feeding anyway.
+    public static volatile double SHOOT_TIMEOUT_SECONDS = 3.0;
     public static volatile double BLOCKER_TIME_SECONDS = 1.0;
     // Fixed shooting targets, captured at START and held for the entire autonomous run.
     public static volatile double FLY_FRONT_TARGET_RPM = -1150;
@@ -63,6 +66,8 @@ public class AutoV1 extends LinearOpMode {
     private static final double TURRET_TICKS_PER_DEGREE = 8192.0 * (90.0 / 24.0) / 360.0;
 
     private Follower follower;
+    private final AutoTelemetry.PathTimeout positionTimeout = new AutoTelemetry.PathTimeout();
+    private AutoV1.ShotReadiness activeShotReadiness;
     private DcMotor rollLeft, rollRight;
     private DcMotorEx flyFront, flyBack;
     private Servo intakeLeft, intakeRight, blockServo, flowerServo;
@@ -72,7 +77,7 @@ public class AutoV1 extends LinearOpMode {
     private LynxModule turretEncoderHub;
     private int turretZeroTicks;
     private AutoTeleopState lastRobotState;
-    private double shotTargetDegrees;
+    private double shotTargetDegrees = Double.NaN;
     // Readiness uses the exact RPMs commanded at START, even if Panels changes later.
     private double commandedFrontRpm, commandedBackRpm;
     private final ElapsedTime clock = new ElapsedTime();
@@ -92,9 +97,10 @@ public class AutoV1 extends LinearOpMode {
     private final Pose collectGardenSegment2Start = poseFactory.of(13.28, 9.0826, 180);
     private final Pose collectGardenSegment2End = poseFactory.of(13.28, 9.0826, 180);
     private final Pose shootPath = poseFactory.of(57.78, 122.8664, -90);
-    private final Pose shootPathControl1 = poseFactory.of(73.1336, 2.2922, 0);
-    private final Pose shootPathControl2 = poseFactory.of(61.9049, 79.3937, 0);
-    private final Pose shootPathControl3 = poseFactory.of(59.6862, 108.0672, 0);
+    private final Pose shootPathControl1 = poseFactory.of(86.1951, 23.0886, 0);
+    private final Pose shootPathControl2 = poseFactory.of(53.593, 43.6044, 0);
+    private final Pose shootPathControl3 = poseFactory.of(60.4291, 79.6768, 0);
+    private final Pose shootPathControl4 = poseFactory.of(61.4384, 116.4352, 0);
     private final Pose shootPathSegment1Start = poseFactory.of(57.78, 122.8664, 180);
     private final Pose shootPathSegment1End = poseFactory.of(57.78, 122.8664, 270);
     private final Pose shootPathSegment2Heading = poseFactory.of(57.78, 122.8664, 270);
@@ -132,38 +138,30 @@ public class AutoV1 extends LinearOpMode {
         );
     }
 
-    /** Aim once, wait for both flywheels, then feed for a timed blocker opening. */
+    /** Aim and rev for up to three seconds, then feed for a timed blocker opening. */
     public Command shoot() {
-        ElapsedTime aimTimer = new ElapsedTime();
         ElapsedTime blockerTimer = new ElapsedTime();
-        double[] duration = new double[2];
-        FlywheelReadiness readiness = new FlywheelReadiness();
+        double[] blockerDuration = new double[1];
+        ShotReadiness readiness = new ShotReadiness();
 
-        Command aim = Command.build()
+        Command prepare = Command.build()
                 .setStart(() -> {
-                    duration[0] = checkedDuration(AIM_TIMEOUT_SECONDS);
-                    duration[1] = checkedDuration(BLOCKER_TIME_SECONDS);
-                    // Keep the rollers running while aiming and waiting for flywheel readiness.
+                    blockerDuration[0] = checkedDuration(BLOCKER_TIME_SECONDS);
+                    // Start the shared deadline when this shot executes, not when it is scheduled.
+                    readiness.reset(clock.seconds(), checkedDuration(SHOOT_TIMEOUT_SECONDS));
+                    activeShotReadiness = readiness;
                     blockServo.setPosition(BLOCK_CLOSED_POSITION);
                     beginAim();
-                    aimTimer.reset();
                 })
                 .setExecute(this::updateAim)
-                .setDone(() -> "ALIGNED".equals(turretController.phase)
-                        || aimTimer.seconds() >= duration[0])
-                .setEnd(condition -> setTurretPower(0.0));
-
-        Command waitForFlywheels = Command.build()
-                .setStart(() -> {
-                    blockServo.setPosition(BLOCK_CLOSED_POSITION);
-                    readiness.reset();
-                })
                 .setDone(() -> readiness.update(clock.seconds(),
+                        Double.isFinite(shotTargetDegrees) && "ALIGNED".equals(turretController.phase),
                         flyFront.getVelocity() * 60.0 / flyFront.getMotorType().getTicksPerRev(),
                         flyBack.getVelocity() * 60.0 / flyBack.getMotorType().getTicksPerRev(),
                         commandedFrontRpm, commandedBackRpm,
                         FLY_FRONT_READY_TOLERANCE_RPM, FLY_BACK_READY_TOLERANCE_RPM,
-                        FLYWHEEL_READY_HOLD_SECONDS));
+                        FLYWHEEL_READY_HOLD_SECONDS))
+                .setEnd(condition -> setTurretPower(0.0));
 
         Command feed = Command.build()
                 .setStart(() -> {
@@ -171,10 +169,10 @@ public class AutoV1 extends LinearOpMode {
                     blockServo.setPosition(BLOCK_OPEN_POSITION);
                     blockerTimer.reset();
                 })
-                .setDone(() -> blockerTimer.seconds() >= duration[1])
+                .setDone(() -> blockerTimer.seconds() >= blockerDuration[0])
                 .setEnd(condition -> stopFeeding());
 
-        return sequential(aim, waitForFlywheels, feed);
+        return sequential(prepare, feed);
     }
 
     @Override
@@ -191,7 +189,7 @@ public class AutoV1 extends LinearOpMode {
 
             while (opModeInInit()) {
                 clearBulkCaches();
-                follower.update();
+                positionTimeout.updateFollower(follower);
                 reportPosition();
                 idle();
             }
@@ -215,7 +213,7 @@ public class AutoV1 extends LinearOpMode {
             while (opModeIsActive()) {
                 // The follower refreshes the shared Pinpoint localizer each loop.
                 clearBulkCaches();
-                follower.update();
+                positionTimeout.updateFollower(follower);
                 captureRobotState();
                 Scheduler.execute();
                 reportPosition();
@@ -252,7 +250,7 @@ public class AutoV1 extends LinearOpMode {
 
     // Separate name from shoot(), which operates the turret, flywheels and blocker.
     public Path shootPath() {
-        return Paths.curve(collectGarden, shootPathControl1, shootPathControl2, shootPathControl3, shootPath)
+        return Paths.curve(collectGarden, shootPathControl1, shootPathControl2, shootPathControl3, shootPathControl4, shootPath)
                 .heading(Interpolator.piecewise()
                         .until(0.2197, Interpolator.linear(shootPathSegment1Start, shootPathSegment1End))
                         .until(1, Interpolator.constant(shootPathSegment2Heading)));
@@ -284,16 +282,12 @@ public class AutoV1 extends LinearOpMode {
 
     /** Save at shutdown, including driver STOP; hardware reads may be interrupted by then. */
     public void saveRobotState() {
-        if (lastRobotState == null) {
-            telemetry.addData("Auto handoff", "Not saved: no valid sample after START");
-        } else {
-            try {
-                telemetry.addData("Auto handoff saved", lastRobotState.save().getAbsolutePath());
-            } catch (IOException | SecurityException e) {
-                telemetry.addData("Auto handoff save failed", e.getMessage());
-            }
+        if (lastRobotState == null) return;
+        try {
+            lastRobotState.save();
+        } catch (IOException | SecurityException e) {
+            RobotLog.ee("AutoV1", "Auto handoff save failed: %s", e.getMessage());
         }
-        telemetry.update();
     }
 
     public Path park() {
@@ -305,11 +299,16 @@ public class AutoV1 extends LinearOpMode {
     }
 
     private void reportPosition() {
-        telemetry.addData("Front / back target RPM", "%.0f / %.0f", commandedFrontRpm, commandedBackRpm);
-        Pose pose = odometryPose();
-        telemetry.addData("Position", "(%.2fmm, %.2fmm, %.2fdeg)",
-                pose.x(), pose.y(), Math.toDegrees(pose.heading()));
-        telemetry.update();
+        positionTimeout.observePath(follower);
+        double turretError = lastRobotState == null ? Double.NaN
+                : AngleUnit.normalizeDegrees(shotTargetDegrees - lastRobotState.turretAngleDegrees);
+        double frontError = commandedFrontRpm
+                - flyFront.getVelocity() * 60.0 / flyFront.getMotorType().getTicksPerRev();
+        double backError = commandedBackRpm
+                - flyBack.getVelocity() * 60.0 / flyBack.getMotorType().getTicksPerRev();
+        AutoTelemetry.report(telemetry, odometryPose(), positionTimeout.timedOut(),
+                turretError, activeShotReadiness != null && activeShotReadiness.turretTimedOut(),
+                frontError, backError, activeShotReadiness != null && activeShotReadiness.flywheelTimedOut());
     }
 
     private void startFlywheels() {
@@ -327,14 +326,17 @@ public class AutoV1 extends LinearOpMode {
 
     private void beginAim() {
         // Sample the cell bearing only when shoot() starts, after the path finishes.
+        shotTargetDegrees = Double.NaN;
         if (odo.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY) {
-            throw new IllegalStateException("Pinpoint is not ready to aim.");
+            setTurretPower(0.0);
+            return; // The shared shot deadline still permits feeding.
         }
         Pose pose = odometryPose();
         shotTargetDegrees = new JackbotsTeleOpv3.TurretTarget(
                 pose.x(), pose.y(), pose.heading()).idealTheta;
         if (!Double.isFinite(shotTargetDegrees)) {
-            throw new IllegalStateException("Cannot aim at the cell from the current pose.");
+            setTurretPower(0.0);
+            return;
         }
         long ticks = (long) readTurretTicks() - turretZeroTicks;
         // Clear controller history for this shot without changing the START zero.
@@ -342,6 +344,11 @@ public class AutoV1 extends LinearOpMode {
     }
 
     private void updateAim() {
+        // An unavailable target or controller fault stops turret motion while the deadline runs.
+        if (!Double.isFinite(shotTargetDegrees) || "FAULT".equals(turretController.phase)) {
+            setTurretPower(0.0);
+            return;
+        }
         long ticks = (long) readTurretTicks() - turretZeroTicks;
         double maxPower = JackbotsTeleOpv3.TURRET_MAX_SPEED;
         TurretAimController.Settings settings = new TurretAimController.Settings(
@@ -353,10 +360,7 @@ public class AutoV1 extends LinearOpMode {
         double power = turretController.update(ticks / TURRET_TICKS_PER_DEGREE, ticks,
                 clock.seconds(), false, false, settings, true,
                 JackbotsTeleOpv3.OdometryHealth.READY, shotTargetDegrees);
-        setTurretPower(power);
-        if ("FAULT".equals(turretController.phase)) {
-            throw new IllegalStateException(turretController.getState());
-        }
+        setTurretPower("FAULT".equals(turretController.phase) ? 0.0 : power);
     }
 
     private void configureMechanisms() {
@@ -380,8 +384,8 @@ public class AutoV1 extends LinearOpMode {
             roller.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         }
         // Same motor gearing and velocity gains as JackbotsTeleOpv3.
-        configureFlywheel(flyFront, 1150.0, 1.0 + 46.0 / 11.0, 50.0);
-        configureFlywheel(flyBack, 6000.0, 1.0, 100.0);
+        configureFlywheel(flyFront, 1150.0, 1.0 + 46.0 / 11.0, 60.0);
+        configureFlywheel(flyBack, 6000.0, 1.0, 60.0);
 
         hubs = hardwareMap.getAll(LynxModule.class);
         for (LynxModule hub : hubs) {
@@ -406,8 +410,7 @@ public class AutoV1 extends LinearOpMode {
         type.setGearing(gearing);
         motor.setMotorType(type);
         motor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        motor.setVelocityPIDFCoefficients(p, 0.0, 0.0,
-                32767.0 / (maxRpm * type.getTicksPerRev() / 60.0));
+        motor.setVelocityPIDFCoefficients(p, 0.0, 0.0, 12.0);
     }
 
     private int readTurretTicks() {
@@ -440,6 +443,42 @@ public class AutoV1 extends LinearOpMode {
         stopFeeding();
         if (flyFront != null) flyFront.setPower(0.0);
         if (flyBack != null) flyBack.setPower(0.0);
+    }
+
+    /** One deadline covers turret aiming and flywheel spin-up, reset for each executed shot. */
+    static final class ShotReadiness {
+        private final FlywheelReadiness flywheels = new FlywheelReadiness();
+        private double startedAt = Double.NaN;
+        private double timeoutSeconds;
+        private boolean finished, turretTimedOut, flywheelTimedOut;
+
+        void reset(double now, double timeout) {
+            if (!Double.isFinite(now)) throw new IllegalArgumentException("Invalid shot start time.");
+            timeoutSeconds = checkedDuration(timeout);
+            startedAt = now;
+            finished = turretTimedOut = flywheelTimedOut = false;
+            flywheels.reset();
+        }
+
+        boolean update(double now, boolean turretAligned, double frontRpm, double backRpm,
+                       double frontTargetRpm, double backTargetRpm,
+                       double frontToleranceRpm, double backToleranceRpm, double holdSeconds) {
+            if (finished) return true;
+            if (!Double.isFinite(now) || !Double.isFinite(startedAt)) return false;
+            boolean atSpeed = flywheels.update(now, frontRpm, backRpm, frontTargetRpm, backTargetRpm,
+                    frontToleranceRpm, backToleranceRpm, holdSeconds);
+            if (now - startedAt >= timeoutSeconds) {
+                turretTimedOut = !turretAligned;
+                flywheelTimedOut = !atSpeed;
+                finished = true;
+            } else {
+                finished = turretAligned && atSpeed;
+            }
+            return finished;
+        }
+
+        boolean turretTimedOut() { return turretTimedOut; }
+        boolean flywheelTimedOut() { return flywheelTimedOut; }
     }
 
     /** Require simultaneous, sustained encoder readiness; a bad sample restarts the hold. */

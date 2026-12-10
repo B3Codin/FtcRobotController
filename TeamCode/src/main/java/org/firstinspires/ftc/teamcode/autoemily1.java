@@ -21,6 +21,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 public class autoemily1 extends LinearOpMode {
 
     private Follower follower;
+    private final AutoTelemetry.PathTimeout positionTimeout = new AutoTelemetry.PathTimeout();
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
@@ -45,24 +46,19 @@ public class autoemily1 extends LinearOpMode {
         Scheduler.reset();
         follower = Constants.create(hardwareMap);
         follower.setPose(start);
-        follower.update();
+        telemetry.setCaptionValueSeparator(": ");
+        positionTimeout.updateFollower(follower);
 
         waitForStart();
         schedule(autoRoutine());
 
         while (opModeIsActive()) {
-            follower.update();
+            positionTimeout.updateFollower(follower);
             Scheduler.execute();
 
-            telemetry.addData("x", follower.pose().x());
-            telemetry.addData("y", follower.pose().y());
-            telemetry.addData("heading", follower.pose().heading());
-
-            if (follower.currentPath() != null) {
-                telemetry.addData("Current path distance remaining", follower.distanceToEndpoint());
-                telemetry.addData("Path number", follower.pathIndex());
-            }
-
+            positionTimeout.observePath(follower);
+            telemetry.clearAll();
+            AutoTelemetry.position(telemetry, AutoGeometry.robotPoseMm(follower.pose()), positionTimeout.timedOut());
             telemetry.update();
         }
     }

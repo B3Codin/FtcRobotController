@@ -35,15 +35,15 @@ public class PIDTuning extends LinearOpMode {
     private static final double[] COEFFICIENT_STEPS = {0.001, 0.01, 0.1, 1.0, 10.0};
 
     // Edit live in Panels or with gamepad 1. These are REV velocity-loop gains.
-    public static volatile double FRONT_P = 45.0;
+    public static volatile double FRONT_P = 60.0;
     public static volatile double FRONT_I = 0.0;
     public static volatile double FRONT_D = 0.0;
-    public static volatile double FRONT_F = 12.561;
+    public static volatile double FRONT_F = 12.0;
     public static volatile double FRONT_TARGET_RPM = -1000.0;
-    public static volatile double BACK_P = 200;
+    public static volatile double BACK_P = 60.0;
     public static volatile double BACK_I = 0.0;
     public static volatile double BACK_D = 0.0;
-    public static volatile double BACK_F = 14.247;
+    public static volatile double BACK_F = 12.0;
     public static volatile double BACK_TARGET_RPM = -1000.0;
 
     private final boolean[] running = new boolean[2];
@@ -251,11 +251,6 @@ public class PIDTuning extends LinearOpMode {
 
     static double ticksPerSecondPerRPM(int index) {
         return MOTOR_TICKS_PER_REV * MOTOR_GEARING[index] / (60.0 * FLYWHEEL_RATIO);
-    }
-
-    private static double startingF(double maxRPM, double ticksPerRev) {
-        // REV velocity feedforward uses ticks/second and a full-output scale of 32767.
-        return 32767.0 / (maxRPM * ticksPerRev / 60.0);
     }
 
     static void configureMotor(DcMotorEx motor, int index) {

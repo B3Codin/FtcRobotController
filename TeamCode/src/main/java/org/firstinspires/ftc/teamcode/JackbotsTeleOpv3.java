@@ -89,9 +89,10 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
     private static final double FLY_BACK_MOTOR_GEARING = 1.0;
     private static final double FLY_BACK_MOTOR_MAX_RPM = 6000.0;
     private static final double FLYWHEEL_TICKS_PER_MOTOR_REV = 28.0;
-    // REV Hub velocity gains. Start F from each motor's rated speed, with I and D at zero.
-    private static final double FLY_FRONT_P = 50;
-    private static final double FLY_BACK_P = 100;
+    // REV Hub velocity gains for both flywheels, with I and D at zero.
+    private static final double FLY_FRONT_P = 60;
+    private static final double FLY_BACK_P = 60;
+    private static final double FLY_F = 12;
     // Flywheel revolutions per gearbox output revolution.
     private static final double FLYWHEEL_RATIO = 1.0;
     private static final double SHOOTER_SAMPLE_INTERVAL_S = 0.10;
@@ -1264,8 +1265,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         type.setGearing(gearing);
         motor.setMotorType(type);
         motor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        double ratedTicksPerSecond = maxRPM * type.getTicksPerRev() / 60.0;
-        motor.setVelocityPIDFCoefficients(velocityP, 0.0, 0.0, 32767.0 / ratedTicksPerSecond);
+        motor.setVelocityPIDFCoefficients(velocityP, 0.0, 0.0, FLY_F);
     }
 
     private void configurePinpoint() {
