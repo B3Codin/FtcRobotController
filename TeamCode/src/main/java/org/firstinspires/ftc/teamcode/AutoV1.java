@@ -131,6 +131,7 @@ public class AutoV1 extends LinearOpMode {
                 }),
                 followAndCollect(follower, collectFlower(), FLOWER_COLLECTION_SECONDS),
                 follow(follower, shootPath0()),
+                instant(() -> flowerServo.setPosition(FLOWER_UP_POSITION)),
                 shoot(),
                 instant(() -> flowerServo.setPosition(FLOWER_DOWN_POSITION)),
                 waitMs(500),
