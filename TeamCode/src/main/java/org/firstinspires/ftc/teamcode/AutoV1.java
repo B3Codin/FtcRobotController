@@ -28,6 +28,7 @@ import com.qualcomm.robotcore.hardware.configuration.typecontainers.MotorConfigu
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.RobotLog;
 
+import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
@@ -40,10 +41,11 @@ import java.util.List;
 public class AutoV1 extends LinearOpMode {
     // Seconds; adjustable here or in Panels under AutoV1. Read once per shot.
     // Maximum total time to aim and reach flywheel speed before feeding anyway.
+    public static volatile double FIRST_SHOOT_TIMEOUT_SECONDS = 4.0;
     public static volatile double SHOOT_TIMEOUT_SECONDS = 3.0;
     public static volatile double BLOCKER_TIME_SECONDS = 1.0;
     // Back-wheel RPM target, captured at START and held for the entire autonomous run.
-    public static volatile double FLY_BACK_TARGET_RPM = -1875;
+    public static volatile double FLY_BACK_TARGET_RPM = -1800;
     // Back-wheel speed must stay within its RPM tolerance before opening.
     public static volatile double FLY_BACK_READY_TOLERANCE_RPM = 100;
     public static volatile double FLYWHEEL_READY_HOLD_SECONDS = 0.25;
@@ -118,7 +120,7 @@ public class AutoV1 extends LinearOpMode {
     public Command autoRoutine() {
         return sequential(
                 follow(follower, leave()),
-                shoot(),
+                shoot(true),
                 instant(() -> setIntakePower(INTAKE_POWER)),
                 followAndCollect(follower, collectGarden(), GARDEN_COLLECTION_SECONDS),
                 follow(follower, shootPath()),
@@ -138,6 +140,11 @@ public class AutoV1 extends LinearOpMode {
 
     /** Aim and rev for up to three seconds, then feed for a timed blocker opening. */
     public Command shoot() {
+        return shoot(false);
+    }
+
+    /** The opening shot gets extra spin-up time; later shots use the normal deadline. */
+    private Command shoot(boolean firstShot) {
         ElapsedTime blockerTimer = new ElapsedTime();
         double[] blockerDuration = new double[1];
         ShotReadiness readiness = new ShotReadiness();
@@ -146,7 +153,8 @@ public class AutoV1 extends LinearOpMode {
                 .setStart(() -> {
                     blockerDuration[0] = checkedDuration(BLOCKER_TIME_SECONDS);
                     // Start the shared deadline when this shot executes, not when it is scheduled.
-                    readiness.reset(clock.seconds(), checkedDuration(SHOOT_TIMEOUT_SECONDS));
+                    readiness.reset(clock.seconds(), checkedDuration(
+                            firstShot ? FIRST_SHOOT_TIMEOUT_SECONDS : SHOOT_TIMEOUT_SECONDS));
                     activeShotReadiness = readiness;
                     blockServo.setPosition(BLOCK_CLOSED_POSITION);
                     beginAim();
@@ -298,12 +306,33 @@ public class AutoV1 extends LinearOpMode {
         positionTimeout.observePath(follower);
         double turretError = lastRobotState == null ? Double.NaN
                 : AngleUnit.normalizeDegrees(shotTargetDegrees - lastRobotState.turretAngleDegrees);
-        double backError = commandedBackRpm
-                - flyBack.getVelocity() * 60.0 / flyBack.getMotorType().getTicksPerRev();
-        // Front RPM error is N/A because the front wheel runs at fixed power.
-        AutoTelemetry.report(telemetry, odometryPose(), positionTimeout.timedOut(),
+        double backRpm = flyBack.getVelocity() * 60.0 / flyBack.getMotorType().getTicksPerRev();
+        AutoV1.reportShootingTelemetry(telemetry, odometryPose(), positionTimeout.timedOut(),
                 turretError, activeShotReadiness != null && activeShotReadiness.turretTimedOut(),
-                Double.NaN, backError, activeShotReadiness != null && activeShotReadiness.flywheelTimedOut());
+                flyFront.getPower(), backRpm, commandedBackRpm,
+                activeShotReadiness != null && activeShotReadiness.flywheelTimedOut());
+    }
+
+    /** One telemetry frame includes measured speed, commanded speed, and readiness errors. */
+    static void reportShootingTelemetry(Telemetry telemetry, Pose poseMm, boolean positionTimedOut,
+                                        double turretErrorDegrees, boolean turretTimedOut,
+                                        double frontPower, double backRpm, double backTargetRpm,
+                                        boolean flywheelTimedOut) {
+        telemetry.clearAll();
+        AutoTelemetry.position(telemetry, poseMm, positionTimedOut);
+        telemetry.addLine("");
+        telemetry.addLine("----------TURRET-----------");
+        telemetry.addData("Error (deg)", Double.isFinite(turretErrorDegrees)
+                ? String.format(java.util.Locale.US, "%.2f", turretErrorDegrees) : "N/A");
+        telemetry.addData("Timeout", turretTimedOut);
+        telemetry.addLine("");
+        telemetry.addLine("----------FLYWHEEL----------");
+        telemetry.addData("Front power", "%.1f", frontPower);
+        telemetry.addData("BackRPM", "%.0f", backRpm);
+        telemetry.addData("Back target (RPM)", "%.0f", backTargetRpm);
+        telemetry.addData("Back error (RPM)", "%.2f", backTargetRpm - backRpm);
+        telemetry.addData("Timeout", flywheelTimedOut);
+        telemetry.update();
     }
 
     private void startFlywheels() {

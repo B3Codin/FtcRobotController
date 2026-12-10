@@ -40,10 +40,11 @@ import java.util.List;
 public class AutoV3 extends LinearOpMode {
     // Seconds; adjustable here or in Panels under AutoV3. Read once per shot.
     // Maximum total time to aim and reach flywheel speed before feeding anyway.
+    public static volatile double FIRST_SHOOT_TIMEOUT_SECONDS = 4.0;
     public static volatile double SHOOT_TIMEOUT_SECONDS = 3.0;
     public static volatile double BLOCKER_TIME_SECONDS = 1.0;
     // Back-wheel RPM target, captured at START and held for the entire autonomous run.
-    public static volatile double FLY_BACK_TARGET_RPM = -1875;
+    public static volatile double FLY_BACK_TARGET_RPM = -1800;
     // Back-wheel speed must stay within its RPM tolerance before opening.
     public static volatile double FLY_BACK_READY_TOLERANCE_RPM = 100;
     public static volatile double FLYWHEEL_READY_HOLD_SECONDS = 0.25;
@@ -104,7 +105,7 @@ public class AutoV3 extends LinearOpMode {
                 // Flywheels, rollers and intake are started after waitForStart().
                 waitMs(7000),
                 follow(follower, leave()),
-                shoot(),
+                shoot(true),
                 instant(() -> {
                     flowerServo.setPosition(FLOWER_DOWN_POSITION);
                     // shoot() stops the rollers after feeding; restart for collection.
@@ -121,6 +122,11 @@ public class AutoV3 extends LinearOpMode {
 
     /** Same shot sequence as AutoV1: prepare for up to three seconds, then feed. */
     public Command shoot() {
+        return shoot(false);
+    }
+
+    /** The opening shot gets extra spin-up time; later shots use the normal deadline. */
+    private Command shoot(boolean firstShot) {
         ElapsedTime blockerTimer = new ElapsedTime();
         double[] blockerDuration = new double[1];
         AutoV1.ShotReadiness readiness = new AutoV1.ShotReadiness();
@@ -129,7 +135,8 @@ public class AutoV3 extends LinearOpMode {
                 .setStart(() -> {
                     blockerDuration[0] = checkedDuration(BLOCKER_TIME_SECONDS);
                     // Start the shared deadline when this shot executes, not when it is scheduled.
-                    readiness.reset(clock.seconds(), checkedDuration(SHOOT_TIMEOUT_SECONDS));
+                    readiness.reset(clock.seconds(), checkedDuration(
+                            firstShot ? FIRST_SHOOT_TIMEOUT_SECONDS : SHOOT_TIMEOUT_SECONDS));
                     activeShotReadiness = readiness;
                     blockServo.setPosition(BLOCK_CLOSED_POSITION);
                     beginAim();
@@ -266,12 +273,11 @@ public class AutoV3 extends LinearOpMode {
         positionTimeout.observePath(follower);
         double turretError = lastRobotState == null ? Double.NaN
                 : AngleUnit.normalizeDegrees(shotTargetDegrees - lastRobotState.turretAngleDegrees);
-        double backError = commandedBackRpm
-                - flyBack.getVelocity() * 60.0 / flyBack.getMotorType().getTicksPerRev();
-        // Front RPM error is N/A because the front wheel runs at fixed power.
-        AutoTelemetry.report(telemetry, odometryPose(), positionTimeout.timedOut(),
+        double backRpm = flyBack.getVelocity() * 60.0 / flyBack.getMotorType().getTicksPerRev();
+        AutoV1.reportShootingTelemetry(telemetry, odometryPose(), positionTimeout.timedOut(),
                 turretError, activeShotReadiness != null && activeShotReadiness.turretTimedOut(),
-                Double.NaN, backError, activeShotReadiness != null && activeShotReadiness.flywheelTimedOut());
+                flyFront.getPower(), backRpm, commandedBackRpm,
+                activeShotReadiness != null && activeShotReadiness.flywheelTimedOut());
     }
 
     private void startFlywheels() {
