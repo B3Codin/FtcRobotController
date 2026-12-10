@@ -107,6 +107,7 @@ public class AutoV4 extends LinearOpMode {
                 shoot(true),
                 instant(() -> setIntakePower(INTAKE_POWER)),
                 followAndCollect(follower, collectGarden(), GARDEN_COLLECTION_SECONDS),
+                instant(() -> setIntakePower(0.0)),
                 follow(follower, shootPath()),
                 waitMs(10000), // Let the other team tip before the second shot.
                 shoot(),
@@ -116,6 +117,7 @@ public class AutoV4 extends LinearOpMode {
                 }),
                 waitMs(500), // Give the flower servo time to lower before driving.
                 followAndCollect(follower, collectFlower(), FLOWER_COLLECTION_SECONDS),
+                instant(() -> setIntakePower(0.0)),
                 follow(follower, shootPath0()),
                 instant(() -> flowerServo.setPosition(FLOWER_UP_POSITION)),
                 shoot(),
@@ -141,7 +143,7 @@ public class AutoV4 extends LinearOpMode {
                     readiness.reset(clock.seconds(), checkedDuration(
                             firstShot ? FIRST_SHOOT_TIMEOUT_SECONDS : SHOOT_TIMEOUT_SECONDS));
                     activeShotReadiness = readiness;
-                    blockServo.setPosition(BLOCK_CLOSED_POSITION);
+                    stopFeeding(); // Rollers stay off while aiming and waiting for flywheel speed.
                     beginAim();
                 })
                 .setExecute(this::updateAim)
@@ -196,7 +198,6 @@ public class AutoV4 extends LinearOpMode {
             turretZeroTicks = readTurretTicks();
             captureRobotState();
             startFlywheels();
-            setIntakePower(INTAKE_POWER);
             schedule(autoRoutine());
 
             while (opModeIsActive()) {

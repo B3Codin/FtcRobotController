@@ -113,10 +113,12 @@ public class AutoV2 extends LinearOpMode {
                 }),
                 // Each helper waits the full collection window after arrival, then stops following.
                 followAndCollect(follower, collectFlower(), FLOWER_COLLECTION_SECONDS),
+                instant(() -> setIntakePower(0.0)),
                 follow(follower, shootPath()),
                 shoot(),
                 instant(() -> setIntakePower(INTAKE_POWER)),
                 followAndCollect(follower, collectFlower0(), FLOWER_COLLECTION_SECONDS),
+                instant(() -> setIntakePower(0.0)),
                 follow(follower, shootPath0()),
                 shoot(),
                 instant(() -> flowerServo.setPosition(FLOWER_UP_POSITION)),
@@ -142,7 +144,7 @@ public class AutoV2 extends LinearOpMode {
                     readiness.reset(clock.seconds(), checkedDuration(
                             firstShot ? FIRST_SHOOT_TIMEOUT_SECONDS : SHOOT_TIMEOUT_SECONDS));
                     activeShotReadiness = readiness;
-                    blockServo.setPosition(BLOCK_CLOSED_POSITION);
+                    stopFeeding(); // Rollers stay off while aiming and waiting for flywheel speed.
                     beginAim();
                 })
                 .setExecute(this::updateAim)
@@ -197,7 +199,6 @@ public class AutoV2 extends LinearOpMode {
             turretZeroTicks = readTurretTicks();
             captureRobotState();
             startFlywheels();
-            setIntakePower(INTAKE_POWER);
             schedule(autoRoutine());
 
             while (opModeIsActive()) {

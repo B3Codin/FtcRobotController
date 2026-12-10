@@ -246,7 +246,6 @@ public class TeleRedV5 extends LinearOpMode {
             FlywheelSpeed.TeleopControl flywheelSpeed = new FlywheelSpeed.TeleopControl(
                     gamepad2.dpad_up, gamepad2.dpad_down, gamepad2.y);
             IntakeControl intake = new IntakeControl();
-            BallRejection rejection = new BallRejection();
             float[] hsv = new float[3];
             RollerControl rollers = new RollerControl(gamepad1.left_bumper);
 
@@ -305,8 +304,8 @@ public class TeleRedV5 extends LinearOpMode {
                     indicator.setPosition(indicatorPosition);
                 }
 
-                double rollerPower = rejection.rollerPower(rejectedBallDetected, ballSampleTime,
-                        rollers.update(leftBumper, rightBumper), OUTTAKE_ROLLER_POWER);
+                double rollerPower = rollers.update(leftBumper, rightBumper, intake.colorConfirmed,
+                        y, rejectedBallDetected, ballSampleTime);
                 rollLeft.setPower(rollerPower);
                 rollRight.setPower(rollerPower);
                 diagnosticRollerPower = rollerPower;
@@ -1199,8 +1198,9 @@ public class TeleRedV5 extends LinearOpMode {
         return peak <= 0 ? 0 : Math.max(0, Math.min(255, Math.round(channel / peak * 255)));
     }
 
-    /** LB toggles intake; held RB temporarily overrides it with outtake. */
+    /** Full detection stops collection; held Y feeds through the open blocker. */
     static final class RollerControl {
+        private final BallRejection rejection = new BallRejection();
         private boolean previousToggle;
         boolean intakeEnabled;
 
@@ -1208,36 +1208,36 @@ public class TeleRedV5 extends LinearOpMode {
             previousToggle = toggleHeldAtStart;
         }
 
-        double update(boolean toggle, boolean outtake) {
+        double update(boolean toggle, boolean outtake, boolean full, boolean feed,
+                      boolean rejectedBallDetected, double now) {
             if (toggle && !previousToggle) intakeEnabled = !intakeEnabled;
             previousToggle = toggle;
-            if (outtake) return OUTTAKE_ROLLER_POWER;
-            if (!intakeEnabled) return 0.0;
-            return INTAKE_ROLLER_POWER;
+            double driverPower = outtake ? OUTTAKE_ROLLER_POWER
+                    : intakeEnabled && !full ? INTAKE_ROLLER_POWER : 0.0;
+            double rollerPower = rejection.rollerPower(rejectedBallDetected, now,
+                    driverPower, OUTTAKE_ROLLER_POWER);
+            // Keep rejection timing current, but always feed inward while Y opens the blocker.
+            return feed ? INTAKE_ROLLER_POWER : rollerPower;
         }
     }
 
-    /** Confirm color to raise; loss of color lowers independently of the shooting button. */
+    /** Confirm a full intake for RGB/roller control while keeping the intake down. */
     static final class IntakeControl {
         private final ColorConfirmation confirmation = new ColorConfirmation();
         private boolean previousDetected, previousB;
-        boolean autoRaiseArmed = true;
         boolean intakeUp, colorConfirmed;
 
         void update(boolean detected, double now, boolean b) {
             colorConfirmed = confirmation.update(detected, now);
-            if (!detected) autoRaiseArmed = true;
 
-            if (b && !previousB) {
-                // Manual toggles take priority even while the sensor still sees a ball.
+            if (colorConfirmed) {
+                intakeUp = false;
+            } else if (b && !previousB) {
+                // B still parks the intake manually when it is not full.
                 intakeUp = !intakeUp;
-                if (!intakeUp) autoRaiseArmed = false;
             } else if (previousDetected && !detected) {
                 // Act on color loss so a manual B raise can still hold on an empty sensor.
                 intakeUp = false;
-            } else if (colorConfirmed && autoRaiseArmed) {
-                intakeUp = true;
-                autoRaiseArmed = false;
             }
             previousDetected = detected;
             previousB = b;

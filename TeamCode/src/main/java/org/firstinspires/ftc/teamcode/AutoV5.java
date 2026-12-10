@@ -125,6 +125,7 @@ public class AutoV5 extends LinearOpMode {
                 // shoot() stops feeding; restart the rollers for every collection leg.
                 instant(() -> setIntakePower(INTAKE_POWER)),
                 followAndCollect(follower, collectGarden(), GARDEN_COLLECTION_SECONDS),
+                instant(() -> setIntakePower(0.0)),
                 follow(follower, shootPath()),
                 shoot(),
                 instant(() -> {
@@ -133,6 +134,7 @@ public class AutoV5 extends LinearOpMode {
                 }),
                 waitMs(500), // Let the flower servo lower before driving into the flower.
                 followAndCollect(follower, collectFlower(), FLOWER_COLLECTION_SECONDS),
+                instant(() -> setIntakePower(0.0)),
                 follow(follower, shootPath0()),
                 instant(() -> flowerServo.setPosition(FLOWER_UP_POSITION)),
                 shoot(),
@@ -142,6 +144,7 @@ public class AutoV5 extends LinearOpMode {
                 }),
                 waitMs(500),
                 followAndCollect(follower, collectFlower0(), FLOWER_COLLECTION_SECONDS),
+                instant(() -> setIntakePower(0.0)),
                 follow(follower, shootPath1()),
                 instant(() -> flowerServo.setPosition(FLOWER_UP_POSITION)),
                 shoot(),
@@ -167,7 +170,7 @@ public class AutoV5 extends LinearOpMode {
                     readiness.reset(clock.seconds(), checkedDuration(
                             firstShot ? FIRST_SHOOT_TIMEOUT_SECONDS : SHOOT_TIMEOUT_SECONDS));
                     activeShotReadiness = readiness;
-                    blockServo.setPosition(BLOCK_CLOSED_POSITION);
+                    stopFeeding(); // Rollers stay off while aiming and waiting for flywheel speed.
                     beginAim();
                 })
                 .setExecute(this::updateAim)
@@ -222,7 +225,6 @@ public class AutoV5 extends LinearOpMode {
             turretZeroTicks = readTurretTicks();
             captureRobotState();
             startFlywheels();
-            setIntakePower(INTAKE_POWER);
             schedule(autoRoutine());
 
             while (opModeIsActive()) {

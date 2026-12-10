@@ -102,7 +102,7 @@ public class AutoV3 extends LinearOpMode {
 
     public Command autoRoutine() {
         return sequential(
-                // Flywheels, rollers and intake are started after waitForStart().
+                // Flywheels start after waitForStart(); rollers wait for collection or shooting.
                 waitMs(7000),
                 follow(follower, leave()),
                 shoot(true),
@@ -113,6 +113,7 @@ public class AutoV3 extends LinearOpMode {
                 }),
                 waitMs(500),
                 followAndCollect(follower, collectFlower(), FLOWER_COLLECTION_SECONDS),
+                instant(() -> setIntakePower(0.0)),
                 follow(follower, shootPath0()),
                 instant(() -> flowerServo.setPosition(FLOWER_UP_POSITION)),
                 shoot(),
@@ -138,7 +139,7 @@ public class AutoV3 extends LinearOpMode {
                     readiness.reset(clock.seconds(), checkedDuration(
                             firstShot ? FIRST_SHOOT_TIMEOUT_SECONDS : SHOOT_TIMEOUT_SECONDS));
                     activeShotReadiness = readiness;
-                    blockServo.setPosition(BLOCK_CLOSED_POSITION);
+                    stopFeeding(); // Rollers stay off while aiming and waiting for flywheel speed.
                     beginAim();
                 })
                 .setExecute(this::updateAim)
@@ -193,7 +194,6 @@ public class AutoV3 extends LinearOpMode {
             turretZeroTicks = readTurretTicks();
             captureRobotState();
             startFlywheels();
-            setIntakePower(INTAKE_POWER);
             schedule(autoRoutine());
 
             while (opModeIsActive()) {
