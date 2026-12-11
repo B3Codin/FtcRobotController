@@ -406,7 +406,7 @@ public class AutoV1 extends LinearOpMode {
         }
         // Front uses full power; back uses the same velocity gains as JackbotsTeleOpv3.
         AutoV1.FrontFlywheel.configure(flyFront);
-        configureFlywheel(flyBack, 6000.0, 1.0, 60.0);
+        configureFlywheel(flyBack, 6000.0, 1.0, 20.0);
 
         hubs = hardwareMap.getAll(LynxModule.class);
         for (LynxModule hub : hubs) {

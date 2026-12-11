@@ -96,7 +96,7 @@ public class TeleBlueV5 extends LinearOpMode {
     private static final double FLY_BACK_MOTOR_MAX_RPM = 6000.0;
     private static final double FLYWHEEL_TICKS_PER_MOTOR_REV = 28.0;
     // REV Hub velocity gains for the back flywheel, with I and D at zero.
-    private static final double FLY_BACK_P = 60;
+    private static final double FLY_BACK_P = 20;
     private static final double FLY_F = 12;
     // Flywheel revolutions per gearbox output revolution.
     private static final double FLYWHEEL_RATIO = 1.0;

@@ -40,7 +40,7 @@ public class PIDTuning extends LinearOpMode {
     public static volatile double FRONT_D = 0.0;
     public static volatile double FRONT_F = 12.0;
     public static volatile double FRONT_TARGET_RPM = -1000.0;
-    public static volatile double BACK_P = 60.0;
+    public static volatile double BACK_P = 20.0;
     public static volatile double BACK_I = 0.0;
     public static volatile double BACK_D = 0.0;
     public static volatile double BACK_F = 12.0;

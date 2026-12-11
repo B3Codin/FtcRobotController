@@ -308,7 +308,7 @@ public class AutoNew extends LinearOpMode {
         }
         // Same motor gearing and velocity gains as JackbotsTeleOpv3.
         configureFlywheel(flyFront, 1150.0, 1.0 + 46.0 / 11.0, 60.0);
-        configureFlywheel(flyBack, 6000.0, 1.0, 60.0);
+        configureFlywheel(flyBack, 6000.0, 1.0, 20.0);
 
         hubs = hardwareMap.getAll(LynxModule.class);
         for (LynxModule hub : hubs) {
