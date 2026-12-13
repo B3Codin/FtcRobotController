@@ -40,7 +40,7 @@ public class AutoNew extends LinearOpMode {
     public static volatile double BLOCKER_TIME_SECONDS = 1.0;
     // Fixed shooting targets, captured at START and held for the entire autonomous run.
     public static volatile double FLY_FRONT_TARGET_RPM = -1150;
-    public static volatile double FLY_BACK_TARGET_RPM = -1875;
+    public static volatile double FLY_BACK_TARGET_RPM = -1900;
     // Both encoder speeds must stay within these RPM tolerances before opening.
     public static volatile double FLY_FRONT_READY_TOLERANCE_RPM = 75;
     public static volatile double FLY_BACK_READY_TOLERANCE_RPM = 100;
