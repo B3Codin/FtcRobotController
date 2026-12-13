@@ -40,11 +40,11 @@ import java.util.List;
 public class AutoV5 extends LinearOpMode {
     // Seconds; adjustable here or in Panels under AutoV5. Read once per shot.
     // Maximum total time to aim and reach flywheel speed before feeding anyway.
-    public static volatile double FIRST_SHOOT_TIMEOUT_SECONDS = 4.0;
-    public static volatile double SHOOT_TIMEOUT_SECONDS = 3.0;
-    public static volatile double BLOCKER_TIME_SECONDS = 2.0;
+    public static volatile double FIRST_SHOOT_TIMEOUT_SECONDS = 3.5;
+    public static volatile double SHOOT_TIMEOUT_SECONDS = 2.0;
+    public static volatile double BLOCKER_TIME_SECONDS = 1.5;
     // Back-wheel RPM target, captured at START and held for the entire autonomous run.
-    public static volatile double FLY_BACK_TARGET_RPM = -1900;
+    public static volatile double FLY_BACK_TARGET_RPM = -1800;
     // Back-wheel speed must stay within its RPM tolerance before opening.
     public static volatile double FLY_BACK_READY_TOLERANCE_RPM = 100;
     public static volatile double FLYWHEEL_READY_HOLD_SECONDS = 0.25;
