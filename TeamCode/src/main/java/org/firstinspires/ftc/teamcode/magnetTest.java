@@ -22,6 +22,7 @@ public class magnetTest extends LinearOpMode {
     private DigitalChannel magnet;
     private List<LynxModule> hubs;
     private LynxModule encoderHub;
+    private boolean encoderValid;
     private final TurretMagnetZero zero = new TurretMagnetZero();
 
     @Override
@@ -56,10 +57,12 @@ public class magnetTest extends LinearOpMode {
                 boolean lb = gamepad1.left_bumper;
                 boolean rb = gamepad1.right_bumper;
                 // Both or neither pressed stops; match JackbotsTeleOp's directions.
-                setTurretPower(lb == rb ? 0.0 : (lb ? -MANUAL_POWER : MANUAL_POWER));
                 sampleAndReport();
+                setTurretPower(lb == rb ? 0.0 : (lb ? -MANUAL_POWER : MANUAL_POWER));
                 idle();
             }
+        } catch (TurretEncoder.Stopped stopped) {
+            // STOP during a Hub read is normal shutdown; always run the cleanup below.
         } finally {
             setTurretPower(0.0);
         }
@@ -67,12 +70,16 @@ public class magnetTest extends LinearOpMode {
 
     private void sampleAndReport() {
         for (LynxModule hub : hubs) hub.clearBulkCache();
-        LynxModule.BulkData data = encoderHub.getBulkData();
-        if (data.isFake()) {
-            throw new IllegalStateException("Turret encoder read failed; stopping OpMode.");
-        }
         // Read the shared encoder channel directly; never reset the hardware count.
-        int ticks = data.getMotorCurrentPosition(ENCODER_PORT);
+        Integer ticks = TurretEncoder.read(this, encoderHub, ENCODER_PORT);
+        encoderValid = ticks != null;
+        if (!encoderValid) {
+            setTurretPower(0.0);
+            telemetry.addData("Turret encoder", "Unavailable - turret paused; retrying");
+            telemetry.update();
+            return;
+        }
+        telemetry.addData("Turret encoder", "OK");
         boolean detected = !magnet.getState();
         zero.update(ticks, detected, TURRET_MAGNET_ANGLE_DEGREES);
 
@@ -84,6 +91,7 @@ public class magnetTest extends LinearOpMode {
     }
 
     private void setTurretPower(double power) {
+        if (!encoderValid) power = 0.0;
         leftTurret.setPower(power);
         rightTurret.setPower(power);
     }

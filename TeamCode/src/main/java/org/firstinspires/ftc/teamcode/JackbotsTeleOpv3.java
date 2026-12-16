@@ -240,7 +240,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
             if (isStopRequested()) return;
             // Capture fresh pose/encoder samples together, never an old INIT encoder reading.
             if (!sampleSensors()) return;
-            turret.onStart(sampledTurretTicks, clock.seconds(), gamepad1.dpad_up, gamepad1.dpad_down);
+            turret.onStart(diagnosticEncoderValid ? sampledTurretTicks : null, clock.seconds(), gamepad1.dpad_up, gamepad1.dpad_down);
             calculateAndReportTurretTarget(odo.getPosition());
             diagnosticPhase = "ACTIVE";
             sampleShooterDiagnostics(frontTicksPerSecondPerRPM, backTicksPerSecondPerRPM);
@@ -324,7 +324,8 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                     else if (odoStatus == GoBildaPinpointDriver.DeviceStatus.FAULT_BAD_READ) odometry = OdometryHealth.BAD_READ;
                 }
                 boolean turretZeroed = zeroTurret && !turret.previousZero;
-                double turretPower = turret.update(sampledTurretTicks, clock.seconds(),
+                turret.onStart(diagnosticEncoderValid ? sampledTurretTicks : null, clock.seconds(), gamepad1.dpad_up, gamepad1.dpad_down);
+                double turretPower = turret.update(diagnosticEncoderValid ? sampledTurretTicks : null, clock.seconds(),
                         odometry,
                         idealTheta, toggleTracking, zeroTurret, leftTrigger, rightTrigger,
                         turretSettings());
@@ -407,6 +408,8 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
                 previousX = x;
                 idle();
             }
+        } catch (TurretEncoder.Stopped stopped) {
+            writeDiagnostics("ENCODER_READ_INTERRUPTED_AT_STOP", true);
         } catch (RuntimeException failure) {
             writeDiagnostics("EXCEPTION: " + failure, true);
             throw failure;
@@ -541,6 +544,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
     /** Returns false when the OpMode should proceed directly to shutdown. */
     private boolean sampleSensors() {
         if (isStopRequested()) return false;
+        boolean wasEncoderValid = diagnosticEncoderValid;
         diagnosticEncoderValid = false;
         // Refresh even if a previous OpMode left MANUAL bulk caching enabled.
         for (LynxModule hub : hubs) hub.clearBulkCache();
@@ -558,18 +562,18 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         }
         diagnosticPose = odo.getPosition();
         diagnosticOdometryStatus = odo.getDeviceStatus().toString();
-        LynxModule.BulkData encoderData = turretEncoderHub.getBulkData();
-        if (encoderData.isFake()) {
-            // The SDK can return placeholder data when STOP interrupts the bulk read.
-            if (isStopRequested()) {
-                writeDiagnostics("ENCODER_READ_INTERRUPTED_AT_STOP", true);
-                return false;
-            }
-            writeDiagnostics("ENCODER_READ_FAILED", true);
-            throw new IllegalStateException("Turret encoder read failed; stopping OpMode.");
+        Integer encoderTicks = TurretEncoder.read(this, turretEncoderHub, TURRET_ENCODER_PORT);
+        diagnosticEncoderValid = encoderTicks != null;
+        if (diagnosticEncoderValid) {
+            sampledTurretTicks = encoderTicks;
+        } else {
+            leftTurretServo.setPower(0.0);
+            rightTurretServo.setPower(0.0);
+            diagnosticPower = 0.0;
         }
-        sampledTurretTicks = encoderData.getMotorCurrentPosition(TURRET_ENCODER_PORT);
-        diagnosticEncoderValid = true;
+        if (diagnosticEncoderValid != wasEncoderValid) {
+            writeDiagnostics(diagnosticEncoderValid ? "ENCODER_READ_RECOVERED" : "ENCODER_READ_FAILED", true);
+        }
         return !isStopRequested();
     }
 
@@ -757,6 +761,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
     }
 
     private void addTurretTelemetry(TurretTracking turret, double idealTheta) {
+        telemetry.addData("Turret encoder", diagnosticEncoderValid ? "OK" : "Unavailable - turret paused; retrying");
         telemetry.addData("Turret auto requested", turret.trackingRequested);
         telemetry.addData("Turret reference", turret.referenceEstablished
                 ? turret.referenceSource : "Not captured");
@@ -784,6 +789,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         private double referenceAngleDegrees = Double.NaN;
         private long signedTicks;
         private boolean started;
+        private boolean encoderPaused;
         private boolean referenceEstablished;
         private boolean trackingRequested;
         private boolean trackingActive;
@@ -791,8 +797,12 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         private boolean previousZero;
 
         /** Capture straight-ahead zero once, then start the initial goal movement. */
-        void onStart(int rawTicks, double now, boolean toggleHeld, boolean zeroHeld) {
+        void onStart(Integer rawTicks, double now, boolean toggleHeld, boolean zeroHeld) {
             if (started) return;
+            if (rawTicks == null) {
+                encoderPaused = true;
+                return;
+            }
             previousToggle = toggleHeld;
             previousZero = zeroHeld;
             started = true;
@@ -811,12 +821,28 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
             controller.rebase(0.0, 0, now);
         }
 
-        double update(int rawTicks, double now, OdometryHealth odometry, double idealTheta,
+        double update(Integer rawTicks, double now, OdometryHealth odometry, double idealTheta,
                       boolean toggle, boolean zero, boolean manualLeft, boolean manualRight,
                       TurretAimController.Settings settings) {
             // Without a valid START reference neither aim nor physical travel limits are known.
+            if (rawTicks == null) {
+                encoderPaused = true;
+                trackingActive = false;
+                if ((toggle && !previousToggle) || manualLeft || manualRight) {
+                    startupGoalMove = false;
+                }
+                if (toggle && !previousToggle) trackingRequested = !trackingRequested;
+                if (manualLeft || manualRight) trackingRequested = false;
+                previousToggle = toggle;
+                previousZero = zero;
+                return 0.0;
+            }
             if (!started || !referenceEstablished) return 0.0;
             signedTicks = (long) rawTicks - referenceTicks;
+            if (encoderPaused) {
+                controller.resumeEncoder(angleDegrees(), signedTicks, now);
+                encoderPaused = false;
+            }
             boolean togglePressed = toggle && !previousToggle;
             boolean zeroPressed = zero && !previousZero;
             previousToggle = toggle;
@@ -860,6 +886,7 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
         }
 
         String state() {
+            if (encoderPaused) return "Waiting for turret encoder; automatic retry";
             if (!started) return "Point turret straight ahead; waiting for START";
             if (!referenceEstablished) return "Turret zero not captured";
             return controller.getState();
@@ -1129,6 +1156,19 @@ public class JackbotsTeleOpv3 extends LinearOpMode {
             }
             power = requested;
             return power;
+        }
+
+        /** Resume with fresh motion history while retaining any unrelated controller fault. */
+        void resumeEncoder(double angle, long ticks, double now) {
+            String existingFault = fault;
+            resetMotion(ticks, now);
+            fault = existingFault;
+            lastAngle = angle;
+            lastTime = now;
+            velocity = 0.0;
+            furthestForwardTicks = ticks;
+            lastForwardTime = now;
+            phase = existingFault == null ? "IDLE" : "FAULT";
         }
 
         private void resetMotion(long ticks, double now) {

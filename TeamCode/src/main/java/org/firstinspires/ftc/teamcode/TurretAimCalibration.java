@@ -49,6 +49,7 @@ public class TurretAimCalibration extends LinearOpMode {
     private LynxModule encoderHub;
     private Pose2D pose;
     private int rawTicks;
+    private boolean encoderValid, encoderPaused, encoderSampled;
     private int zeroTicks;
     private boolean zeroEstablished;
     private boolean magnetDetected;
@@ -140,6 +141,10 @@ public class TurretAimCalibration extends LinearOpMode {
                 while (opModeIsActive()) {
                     readSensors();
                     double now = clock.seconds();
+                    if (encoderValid && encoderPaused) {
+                        controller.rebase(turretAngle(), signedTicks(), now);
+                        encoderPaused = false;
+                    }
                     boolean neutral = controlsNeutral();
                     boolean stopping = gamepad1.b || gamepad1.x || gamepad1.dpad_down;
                     boolean zeroPressed = gamepad1.dpad_down && !previousZero;
@@ -167,13 +172,13 @@ public class TurretAimCalibration extends LinearOpMode {
                     TurretAimController.Settings settings = new TurretAimController.Settings(
                             0, 0, 0, 0.3, manualPower, 0.3, 30);
                     // Reuse the existing manual travel, stall and encoder-direction checks.
-                    double turretPower = controller.update(turretAngle(), signedTicks(), now,
+                    double turretPower = encoderValid ? controller.update(turretAngle(), signedTicks(), now,
                             stopping || gamepad1.left_bumper, stopping || gamepad1.right_bumper,
-                            false, false, false, settings);
+                            false, false, false, settings) : 0.0;
                     setTurretPower(turretPower);
                     if (turretPower != 0) approachDirection = (int) Math.signum(turretPower);
-                    boolean ready = updateStability(now, !neutral || zeroPressed)
-                            && zeroEstablished && validPose();
+                    boolean ready = updateStability(now, !encoderValid || !neutral || zeroPressed)
+                            && encoderValid && zeroEstablished && validPose();
 
                     if (gamepad1.x && !previousX) {
                         if (ready) {
@@ -190,6 +195,8 @@ public class TurretAimCalibration extends LinearOpMode {
                     idle();
                 }
             }
+        } catch (TurretEncoder.Stopped stopped) {
+            // STOP during a Hub read is normal shutdown; always run the cleanup below.
         } catch (IOException failure) {
             throw new IllegalStateException("Calibration CSV failed; confirmed samples " + samples
                     + ", file " + csvFile, failure);
@@ -202,13 +209,24 @@ public class TurretAimCalibration extends LinearOpMode {
         for (LynxModule hub : hubs) hub.clearBulkCache();
         odo.update();
         pose = odo.getPosition();
-        LynxModule.BulkData data = encoderHub.getBulkData();
-        if (data.isFake()) throw new IllegalStateException("Turret encoder read failed.");
-        rawTicks = data.getMotorCurrentPosition(ENCODER_PORT);
+        Integer ticks = TurretEncoder.read(this, encoderHub, ENCODER_PORT);
+        encoderValid = ticks != null;
+        if (!encoderValid) {
+            encoderPaused = true;
+            setTurretPower(0.0);
+            return;
+        }
+        if (!encoderSampled) zeroTicks = ticks;
+        encoderSampled = true;
+        rawTicks = ticks;
         magnetDetected = !magnet.getState();
     }
 
     private void setStraightZero() {
+        if (!encoderValid) {
+            message = "Cannot set zero until turret encoder readings return.";
+            return;
+        }
         zeroTicks = rawTicks;
         zeroEstablished = true;
         approachDirection = 0;
@@ -276,6 +294,7 @@ public class TurretAimCalibration extends LinearOpMode {
     }
 
     private void showTelemetry(String controllerState, boolean ready) {
+        telemetry.addData("Turret encoder", encoderValid ? "OK" : "Unavailable - turret paused; retrying");
         telemetry.addLine("Left stick drives field-relative | Right stick X turns chassis");
         telemetry.addLine("Hold LB/RB to turn turret slowly | Release to stop | B stops all motion");
         telemetry.addLine("X saves one aligned sample | D-pad Down sets straight zero before first sample");
@@ -308,6 +327,7 @@ public class TurretAimCalibration extends LinearOpMode {
     }
 
     private void setTurretPower(double power) {
+        if (!encoderValid) power = 0.0;
         leftTurret.setPower(power);
         rightTurret.setPower(power);
     }

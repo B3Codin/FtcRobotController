@@ -39,7 +39,7 @@ import java.util.List;
 public class AutoV2 extends LinearOpMode {
     // Seconds; adjustable here or in Panels under AutoV2. Read once per shot.
     // Maximum total time to aim and reach flywheel speed before feeding anyway.
-    public static volatile double FIRST_SHOOT_TIMEOUT_SECONDS = 3.5;
+    public static volatile double FIRST_SHOOT_TIMEOUT_SECONDS = 4.0;
     public static volatile double SHOOT_TIMEOUT_SECONDS = 2.0;
     public static volatile double BLOCKER_TIME_SECONDS = 1.5;
     // Back-wheel RPM target, captured at START and held for the entire autonomous run.

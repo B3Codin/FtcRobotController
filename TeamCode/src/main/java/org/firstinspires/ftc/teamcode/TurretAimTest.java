@@ -65,6 +65,7 @@ public class TurretAimTest extends LinearOpMode {
     private List<LynxModule> hubs;
     private LynxModule turretEncoderHub;
     private boolean encoderSampled;
+    private boolean encoderValid, encoderPaused;
     private boolean encoderMovementSeen;
     private int rawEncoderTicks;
     private int zeroEncoderTicks;
@@ -140,6 +141,10 @@ public class TurretAimTest extends LinearOpMode {
             while (opModeIsActive()) {
                 sampleSensors();
                 double now = clock.seconds();
+                if (encoderValid && encoderPaused) {
+                    controller.rebase(turretAngleDegrees(), signedEncoderTicks(), now);
+                    encoderPaused = false;
+                }
                 // Sample once so asynchronous gamepad updates cannot consume an edge
                 // between the button check and the previous-button assignment.
                 boolean zero = gamepad1.dpad_down;
@@ -200,9 +205,9 @@ public class TurretAimTest extends LinearOpMode {
                 TurretAimController.Settings settings = new TurretAimController.Settings(
                         TURRET_P, TURRET_I, TURRET_D, TURRET_F, TURRET_MIN_POWER, TURRET_MAX_POWER,
                         TURRET_MANUAL_POWER, TURRET_MAX_POWER, 360.0, TURRET_TOLERANCE_DEGREES);
-                double power = controller.update(turretAngleDegrees(), signedEncoderTicks(), now,
+                double power = encoderValid ? controller.update(turretAngleDegrees(), signedEncoderTicks(), now,
                         leftBumper, rightBumper, false, false, false, settings,
-                        tracking || fieldHeading.isSelected(), trackingReady ? fieldTargetDegrees : Double.NaN);
+                        tracking || fieldHeading.isSelected(), trackingReady ? fieldTargetDegrees : Double.NaN) : 0.0;
                 if (zero) {
                     controller.cancel(turretAngleDegrees(), signedEncoderTicks(), now);
                     power = 0.0;
@@ -227,6 +232,8 @@ public class TurretAimTest extends LinearOpMode {
                 previousZero = zero;
                 idle();
             }
+        } catch (TurretEncoder.Stopped stopped) {
+            // STOP during a Hub read is normal shutdown; always run the cleanup below.
         } finally {
             setTurretPower(0.0);
             frontLeft.setPower(0.0);
@@ -251,11 +258,14 @@ public class TurretAimTest extends LinearOpMode {
                     readback.getHeading(AngleUnit.DEGREES));
         }
         magnetDetected = ZERO_SWITCH_ACTIVE_LOW ? !limitSwitch.getState() : limitSwitch.getState();
-        LynxModule.BulkData encoderData = turretEncoderHub.getBulkData();
-        if (encoderData.isFake()) {
-            throw new IllegalStateException("Expansion Hub encoder read failed; stopping instead of reporting zero.");
+        Integer nextTicks = TurretEncoder.read(this, turretEncoderHub, TURRET_ENCODER_PORT);
+        encoderValid = nextTicks != null;
+        if (!encoderValid) {
+            encoderPaused = true;
+            setTurretPower(0.0);
+            return;
         }
-        int nextTicks = encoderData.getMotorCurrentPosition(TURRET_ENCODER_PORT);
+        if (!encoderSampled) zeroEncoderTicks = nextTicks;
         deltaEncoderTicks = encoderSampled ? (long) nextTicks - rawEncoderTicks : 0L;
         encoderMovementSeen |= deltaEncoderTicks != 0;
         encoderSampled = true;
@@ -273,6 +283,7 @@ public class TurretAimTest extends LinearOpMode {
 
     /** A physical mark defines zero because the magnetic switch covers several degrees. */
     private void calibrateStraightAhead() {
+        if (!encoderValid) return;
         zeroEncoderTicks = rawEncoderTicks;
         straightZeroEstablished = true;
         tracking = false;
@@ -324,6 +335,7 @@ public class TurretAimTest extends LinearOpMode {
     }
 
     private void addTelemetry(Pose2D pose, String state, double power, double velocity, double target) {
+        telemetry.addData("Turret encoder", encoderValid ? "OK" : "Unavailable - turret paused; retrying");
         telemetry.addLine("Left stick: field-relative drive | Right stick X: turn");
         telemetry.addLine("LB: turret + | RB: turret - | Both: stop/clear fault");
         telemetry.addLine("Hold field direction: X +90 | Y 0 | B -90 (clockwise from initial forward)");
@@ -380,6 +392,7 @@ public class TurretAimTest extends LinearOpMode {
     }
 
     private void setTurretPower(double power) {
+        if (!encoderValid) power = 0.0;
         leftTurretServo.setPower(power);
         rightTurretServo.setPower(power);
     }

@@ -80,18 +80,15 @@ public class TurretPIDTuning extends LinearOpMode {
                 showTelemetry(tuning, false);
                 sleep(20);
             }
+        } catch (TurretEncoder.Stopped stopped) {
+            // STOP during a Hub read is normal shutdown; always run the cleanup below.
         } finally {
             setPower(0.0);
         }
     }
 
-    private int readEncoder() {
-        encoderHub.clearBulkCache();
-        LynxModule.BulkData data = encoderHub.getBulkData();
-        if (data.isFake()) {
-            throw new IllegalStateException("Turret encoder read failed; stopped.");
-        }
-        return data.getMotorCurrentPosition(ENCODER_PORT);
+    private Integer readEncoder() {
+        return TurretEncoder.read(this, encoderHub, ENCODER_PORT);
     }
 
     private void readControls(TuningControl tuning, boolean active) {
@@ -149,6 +146,7 @@ public class TurretPIDTuning extends LinearOpMode {
         TurretAimController.Settings settings = settings();
         int selectedSetting, stepIndex = 1;
         boolean running, zeroRequested, zeroEstablished;
+        private boolean encoderPaused;
         double target, angle, power;
         String status = "Align straight ahead, then press Y";
         private int zeroTicks;
@@ -207,9 +205,16 @@ public class TurretPIDTuning extends LinearOpMode {
             }
         }
 
-        double update(int rawTicks, double now) {
+        double update(Integer rawTicks, double now) {
             settings = settings();
             target = TARGET_DEGREES;
+            if (rawTicks == null) {
+                encoderPaused = true;
+                zeroRequested = false;
+                power = 0;
+                status = "Waiting for turret encoder; automatic retry";
+                return power;
+            }
             if (zeroRequested) {
                 zeroTicks = rawTicks;
                 zeroEstablished = true;
@@ -218,6 +223,10 @@ public class TurretPIDTuning extends LinearOpMode {
             }
             long ticks = (long) rawTicks - zeroTicks;
             angle = ticks / TICKS_PER_DEGREE;
+            if (encoderPaused) {
+                controller.resumeEncoder(angle, ticks, now);
+                encoderPaused = false;
+            }
             String problem = settingsProblem(settings, target);
             if (!zeroEstablished || problem != null) {
                 running = wasRunning = false;
