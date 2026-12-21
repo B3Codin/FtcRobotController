@@ -29,7 +29,6 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.RobotLog;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
-import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
@@ -63,7 +62,6 @@ public class AutoV1 extends LinearOpMode {
     private static final double GARDEN_COLLECTION_SECONDS = 1.0;
     private static final double FLOWER_COLLECTION_SECONDS = 2.5;
     private static final int TURRET_ENCODER_PORT = 0;
-    private static final double TURRET_TICKS_PER_DEGREE = 8192.0 * (90.0 / 24.0) / 360.0;
 
     private Follower follower;
     private final AutoTelemetry.PathTimeout positionTimeout = new AutoTelemetry.PathTimeout();
@@ -75,14 +73,11 @@ public class AutoV1 extends LinearOpMode {
     private GoBildaPinpointDriver odo;
     private List<LynxModule> hubs;
     private LynxModule turretEncoderHub;
-    private int turretZeroTicks;
     private AutoTeleopState lastRobotState;
-    private double shotTargetDegrees = Double.NaN;
     // Readiness uses the back RPM commanded at START, even if Panels changes later.
     private double commandedBackRpm;
     private final ElapsedTime clock = new ElapsedTime();
-    private final JackbotsTeleOpv3.SmoothTurretController turretController =
-            new JackbotsTeleOpv3.SmoothTurretController();
+    private final AutoTurret turret = new AutoTurret(this::readTurretTicks, clock::seconds);
 
     // Shared with flywheelTest so both initialize odometry at the same field position.
     static final Pose START_POSE = PoseFactory.degrees().of(55.5, 9.5, 90);
@@ -162,7 +157,7 @@ public class AutoV1 extends LinearOpMode {
                 })
                 .setExecute(this::updateAim)
                 .setDone(() -> readiness.update(clock.seconds(),
-                        Double.isFinite(shotTargetDegrees) && "ALIGNED".equals(turretController.phase),
+                        turret.aligned(),
                         flyBack.getVelocity() * 60.0 / flyBack.getMotorType().getTicksPerRev(),
                         commandedBackRpm, FLY_BACK_READY_TOLERANCE_RPM,
                         FLYWHEEL_READY_HOLD_SECONDS))
@@ -209,7 +204,7 @@ public class AutoV1 extends LinearOpMode {
 
             // Point the turret straight ahead before START, as in JackbotsTeleOpv3.
             clearBulkCaches();
-            turretZeroTicks = readTurretTicks();
+            turret.zero();
             captureRobotState();
             startFlywheels();
             schedule(autoRoutine());
@@ -279,9 +274,8 @@ public class AutoV1 extends LinearOpMode {
         Pose pose = odometryPose();
         if (!Double.isFinite(pose.x()) || !Double.isFinite(pose.y())
                 || !Double.isFinite(pose.heading())) return;
-        double turretAngle = ((long) readTurretTicks() - turretZeroTicks) / TURRET_TICKS_PER_DEGREE;
         lastRobotState = new AutoTeleopState(pose.x(), pose.y(),
-                Math.toDegrees(pose.heading()), turretAngle);
+                Math.toDegrees(pose.heading()), turret.sampleForHandoff());
     }
 
     /** Save at shutdown, including driver STOP; hardware reads may be interrupted by then. */
@@ -304,27 +298,22 @@ public class AutoV1 extends LinearOpMode {
 
     private void reportPosition() {
         positionTimeout.observePath(follower);
-        double turretError = lastRobotState == null ? Double.NaN
-                : AngleUnit.normalizeDegrees(shotTargetDegrees - lastRobotState.turretAngleDegrees);
         double backRpm = flyBack.getVelocity() * 60.0 / flyBack.getMotorType().getTicksPerRev();
         AutoV1.reportShootingTelemetry(telemetry, odometryPose(), positionTimeout.timedOut(),
-                turretError, activeShotReadiness != null && activeShotReadiness.turretTimedOut(),
+                turret, activeShotReadiness != null && activeShotReadiness.turretTimedOut(),
                 flyFront.getPower(), backRpm, commandedBackRpm,
                 activeShotReadiness != null && activeShotReadiness.flywheelTimedOut());
     }
 
     /** One telemetry frame includes measured speed, commanded speed, and readiness errors. */
     static void reportShootingTelemetry(Telemetry telemetry, Pose poseMm, boolean positionTimedOut,
-                                        double turretErrorDegrees, boolean turretTimedOut,
+                                        AutoTurret turret, boolean turretTimedOut,
                                         double frontPower, double backRpm, double backTargetRpm,
                                         boolean flywheelTimedOut) {
         telemetry.clearAll();
         AutoTelemetry.position(telemetry, poseMm, positionTimedOut);
         telemetry.addLine("");
-        telemetry.addLine("----------TURRET-----------");
-        telemetry.addData("Error (deg)", Double.isFinite(turretErrorDegrees)
-                ? String.format(java.util.Locale.US, "%.2f", turretErrorDegrees) : "N/A");
-        telemetry.addData("Timeout", turretTimedOut);
+        AutoTelemetry.turret(telemetry, turret, turretTimedOut);
         telemetry.addLine("");
         telemetry.addLine("----------FLYWHEEL----------");
         telemetry.addData("Front power", "%.1f", frontPower);
@@ -346,42 +335,12 @@ public class AutoV1 extends LinearOpMode {
     }
 
     private void beginAim() {
-        // Sample the cell bearing only when shoot() starts, after the path finishes.
-        shotTargetDegrees = Double.NaN;
-        if (odo.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY) {
-            setTurretPower(0.0);
-            return; // The shared shot deadline still permits feeding.
-        }
-        Pose pose = odometryPose();
-        shotTargetDegrees = new JackbotsTeleOpv3.TurretTarget(
-                pose.x(), pose.y(), pose.heading()).idealTheta;
-        if (!Double.isFinite(shotTargetDegrees)) {
-            setTurretPower(0.0);
-            return;
-        }
-        long ticks = (long) readTurretTicks() - turretZeroTicks;
-        // Clear controller history for this shot without changing the START zero.
-        turretController.rebase(ticks / TURRET_TICKS_PER_DEGREE, ticks, clock.seconds());
+        Pose pose = odo.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY ? odometryPose() : null;
+        if (!turret.beginAim(pose)) setTurretPower(0.0);
     }
 
     private void updateAim() {
-        // An unavailable target or controller fault stops turret motion while the deadline runs.
-        if (!Double.isFinite(shotTargetDegrees) || "FAULT".equals(turretController.phase)) {
-            setTurretPower(0.0);
-            return;
-        }
-        long ticks = (long) readTurretTicks() - turretZeroTicks;
-        double maxPower = JackbotsTeleOpv3.TURRET_MAX_SPEED;
-        TurretAimController.Settings settings = new TurretAimController.Settings(
-                JackbotsTeleOpv3.TURRET_P, JackbotsTeleOpv3.TURRET_I,
-                JackbotsTeleOpv3.TURRET_D, JackbotsTeleOpv3.TURRET_F,
-                JackbotsTeleOpv3.TURRET_MIN_SPEED, maxPower, 0.2, maxPower,
-                2 * JackbotsTeleOpv3.TURRET_LIMIT_DEGREES, JackbotsTeleOpv3.TURRET_TOLERANCE_DEGREES);
-        // Encoder feedback moves toward the captured angle only during the aiming window.
-        double power = turretController.update(ticks / TURRET_TICKS_PER_DEGREE, ticks,
-                clock.seconds(), false, false, settings, true,
-                JackbotsTeleOpv3.OdometryHealth.READY, shotTargetDegrees);
-        setTurretPower("FAULT".equals(turretController.phase) ? 0.0 : power);
+        setTurretPower(turret.updateAim());
     }
 
     private void configureMechanisms() {

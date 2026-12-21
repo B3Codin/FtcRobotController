@@ -11,6 +11,13 @@ final class TurretAimController {
         final double p, i, d, f, minPower, maxPower, manualPower, bangBangPower, pdfRangeDegrees;
         final double angleToleranceDegrees;
 
+        /** V5 uses PIDF over the entire shortest turn, with no separate bang-bang region. */
+        static Settings continuous(double p, double i, double d, double f, double minPower,
+                                   double maxPower, double manualPower, double angleToleranceDegrees) {
+            return new Settings(p, i, d, f, minPower, maxPower, manualPower, maxPower,
+                    180.0, angleToleranceDegrees);
+        }
+
         Settings(double p, double d, double f, double maxPower, double manualPower,
                  double bangBangPower, double pdfRangeDegrees) {
             this(p, 0.0, d, f, 0.0, maxPower, manualPower, bangBangPower, pdfRangeDegrees);

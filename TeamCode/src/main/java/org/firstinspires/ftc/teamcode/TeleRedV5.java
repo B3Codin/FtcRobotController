@@ -44,7 +44,6 @@ public class TeleRedV5 extends LinearOpMode {
     // Same Expansion Hub port and gearing as TurretAimTest. Do not reset the
     // shared motor channel: read it directly and restore/capture a software reference at START.
     private static final int TURRET_ENCODER_PORT = 0;
-    static final double TURRET_LIMIT_DEGREES = 190.0;
 
     // Live in Panels under TeleRedV5. Error is degrees, time is seconds.
     // F is friction feedforward in the direction of error; speeds are servo power (0..1).
@@ -57,20 +56,18 @@ public class TeleRedV5 extends LinearOpMode {
     public static volatile double TURRET_MIN_SPEED = DEFAULT_TURRET_MIN_SPEED;
     public static volatile double TURRET_MAX_SPEED = SmoothTurretController.DEFAULT_MAX_POWER;
     // Automatic aiming stops within +/- this many degrees of IdealTheta.
-    public static volatile double TURRET_TOLERANCE_DEGREES = 2.0;
+    public static volatile double TURRET_TOLERANCE_DEGREES = 1.0;
     static final double TURRET_STARTUP_GOAL_POWER = 0.3;
     // Live in Panels; set this to the measured angle at rightward magnet entry.
-    public static volatile double TURRET_MAGNET_ANGLE_DEGREES = -11.742;
+    public static volatile double TURRET_MAGNET_ANGLE_DEGREES = 348.258;
     static final double TURRET_HOMING_POWER = 0.2;
     private static final TurretAimController.Settings HOMING_SETTINGS =
-            new TurretAimController.Settings(0, 0, 0, 0, 0, TURRET_HOMING_POWER,
-                    TURRET_HOMING_POWER, TURRET_HOMING_POWER, 2 * TURRET_LIMIT_DEGREES, 2);
+            TurretAimController.Settings.continuous(0, 0, 0, 0, 0, TURRET_HOMING_POWER,
+                    TURRET_HOMING_POWER, 2);
 
     private static TurretAimController.Settings turretSettings() {
-        // PIDF covers the entire +/-190 degree travel range (up to 380 degrees of error).
-        double maxSpeed = TURRET_MAX_SPEED;
-        return new TurretAimController.Settings(TURRET_P, TURRET_I, TURRET_D, TURRET_F,
-                TURRET_MIN_SPEED, maxSpeed, 0.2, maxSpeed, 2 * TURRET_LIMIT_DEGREES, TURRET_TOLERANCE_DEGREES);
+        return TurretAimController.Settings.continuous(TURRET_P, TURRET_I, TURRET_D, TURRET_F,
+                TURRET_MIN_SPEED, TURRET_MAX_SPEED, 0.2, TURRET_TOLERANCE_DEGREES);
     }
 
     // Arena origin is the inside bottom-left corner: +X initially forward/up, +Y left.
@@ -472,10 +469,10 @@ public class TeleRedV5 extends LinearOpMode {
             double diffX = goal.xMm - pivotX;
             double diffY = goal.yMm - pivotY;
             double degrees = Math.toDegrees(currentHeading - Math.atan2(diffY, diffX));
-            // Normalize only the desired angle. Invalid/coincident positions cannot define aim.
+            // Invalid or coincident positions cannot define aim.
             idealTheta = !Double.isFinite(diffX) || !Double.isFinite(diffY)
                     || !Double.isFinite(degrees) || Math.hypot(diffX, diffY) < 1e-6
-                    ? Double.NaN : ((degrees + 180.0) % 360.0 + 360.0) % 360.0 - 180.0;
+                    ? Double.NaN : TurretAngle.wrap(degrees);
         }
     }
 
@@ -561,9 +558,10 @@ public class TeleRedV5 extends LinearOpMode {
         diagnosticLog.record(now, event, turret.state(), force,
                 diagnosticPhase, x, y, x, y, heading,
                 diagnosticGoal.xMm, diagnosticGoal.yMm, sampledTurretTicks, diagnosticEncoderValid,
-                turret.referenceTicks, turret.signedTicks, turret.referenceAngleDegrees,
+                turret.angle.referenceTicks(), turret.angle.ticks(), turret.angle.referenceDegrees(),
                 turret.referenceEstablished, startingPose.initialized,
-                turret.angleDegrees(), diagnosticTarget, diagnosticTarget - turret.angleDegrees(), diagnosticPower,
+                turret.angleDegrees(), diagnosticTarget, TurretAngle.error(diagnosticTarget, turret.angleDegrees()),
+                diagnosticPower,
                 turret.trackingRequested, turret.trackingActive, diagnosticOdometryStatus,
                 isStopRequested(), Thread.currentThread().isInterrupted(),
                 gamepad2.left_bumper, gamepad2.right_bumper, gamepad2.x, gamepad1.a,
@@ -576,7 +574,7 @@ public class TeleRedV5 extends LinearOpMode {
                 diagnosticBatteryVoltage, diagnosticFrontRpm, diagnosticBackRpm,
                 diagnosticFrontPower, diagnosticBackTargetRpm, now - diagnosticShooterSampleAt,
                 diagnosticFlywheelsReady, gamepad2.dpad_down, gamepad2.a, sampledMagnetDetected,
-                turret.homing, TURRET_MAGNET_ANGLE_DEGREES);
+                turret.homing, TurretAngle.wrap(TURRET_MAGNET_ANGLE_DEGREES));
     }
 
     /** Automatic 20 Hz CSV, plus immediate state changes/events. I/O errors never stop driving. */
@@ -738,8 +736,9 @@ public class TeleRedV5 extends LinearOpMode {
         telemetry.addLine("----------TURRET-----------");
         telemetry.addData("Encoder", diagnosticEncoderValid ? "OK" : "Unavailable - turret paused; retrying");
         telemetry.addData("Auto-aim", turret.trackingRequested);
-        telemetry.addData("Error", "%.2f",
-                diagnosticEncoderValid ? AngleUnit.normalizeDegrees(diagnosticTarget - turret.angleDegrees()) : Double.NaN);
+        double actual = diagnosticEncoderValid ? turret.angleDegrees() : Double.NaN;
+        telemetry.addData("Actual / target (deg)", "%.1f / %.1f", actual, diagnosticTarget);
+        telemetry.addData("Error (deg)", "%+.2f", TurretAngle.error(diagnosticTarget, actual));
         telemetry.addLine("");
         telemetry.addLine("----------FLYWHEEL----------");
         telemetry.addData("Auto-adjust", flywheelAutoAdjust);
@@ -750,13 +749,10 @@ public class TeleRedV5 extends LinearOpMode {
 
     /** Hardware-independent input handling around the existing turret controller. */
     static final class TurretTracking {
-        private static final double TICKS_PER_DEGREE = 8192.0 * (90.0 / 24.0) / 360.0;
+        private final TurretAngle angle = new TurretAngle();
         final SmoothTurretController controller = new SmoothTurretController();
         private boolean startupGoalMove;
         private String referenceSource = "Not captured";
-        private int referenceTicks;
-        private double referenceAngleDegrees = Double.NaN;
-        private long signedTicks;
         private boolean started;
         private boolean encoderPaused;
         private boolean referenceEstablished;
@@ -794,19 +790,17 @@ public class TeleRedV5 extends LinearOpMode {
         }
 
         private void setReference(int rawTicks, double angleDegrees, double now) {
-            referenceTicks = rawTicks;
-            referenceAngleDegrees = angleDegrees;
-            signedTicks = 0;
+            angle.reset(rawTicks, angleDegrees);
             referenceEstablished = true;
             trackingActive = false;
-            controller.rebase(angleDegrees, 0, now);
+            controller.rebase(angle.degrees(), 0, now);
         }
 
         double update(Integer rawTicks, double now, OdometryHealth odometry, double idealTheta,
                       boolean toggle, boolean zero, boolean manualLeft, boolean manualRight,
                       boolean home, boolean magnetDetected,
                       TurretAimController.Settings settings) {
-            // Without a valid START reference neither aim nor physical travel limits are known.
+            // Pause motion until the encoder can confirm progress and direction.
             if (rawTicks == null) {
                 encoderPaused = true;
                 trackingActive = false;
@@ -822,9 +816,10 @@ public class TeleRedV5 extends LinearOpMode {
                 return 0.0;
             }
             if (!started || !referenceEstablished) return 0.0;
-            signedTicks = (long) rawTicks - referenceTicks;
+            angle.sample(rawTicks);
+            long signedTicks = angle.ticks();
             if (encoderPaused) {
-                controller.resumeEncoder(angleDegrees(), signedTicks, now);
+                controller.resumeEncoder(signedTicks, now);
                 encoderPaused = false;
             }
             boolean togglePressed = toggle && !previousToggle;
@@ -856,7 +851,7 @@ public class TeleRedV5 extends LinearOpMode {
             }
             if (homing) {
                 double magnetAngle = TURRET_MAGNET_ANGLE_DEGREES;
-                if (!Double.isFinite(magnetAngle) || Math.abs(magnetAngle) > TURRET_LIMIT_DEGREES) {
+                if (!Double.isFinite(magnetAngle)) {
                     homing = false;
                     return controller.fail("Set a valid TURRET_MAGNET_ANGLE_DEGREES before homing");
                 }
@@ -868,10 +863,10 @@ public class TeleRedV5 extends LinearOpMode {
                     // Remain stopped until an explicit manual or auto-aim command.
                     return 0.0;
                 }
-                // Use the existing direction, stall and travel checks at a fixed +0.2 power.
+                // Search clockwise until the magnet is detected, with direction and stall checks.
                 double power = controller.update(angleDegrees(), signedTicks, now,
                         true, false, HOMING_SETTINGS, false, odometry, idealTheta);
-                if (controller.fault != null || "TRAVEL_LIMIT".equals(controller.phase)) homing = false;
+                if (controller.fault != null) homing = false;
                 else controller.phase = "HOMING_RIGHT";
                 return power;
             }
@@ -900,8 +895,7 @@ public class TeleRedV5 extends LinearOpMode {
         }
 
         double angleDegrees() {
-            // Do not wrap this angle: it also enforces the physical +/-190 degree limits.
-            return referenceAngleDegrees + signedTicks / TICKS_PER_DEGREE;
+            return angle.degrees();
         }
 
         String state() {
@@ -914,7 +908,7 @@ public class TeleRedV5 extends LinearOpMode {
 
     enum OdometryHealth { READY, BAD_READ, UNAVAILABLE }
 
-    /** V3 pulse/approach controller with automatic recovery from read and rear-travel pauses. */
+    /** Pulse/approach controller for a continuously rotating turret. */
     static final class SmoothTurretController {
         static final double DEFAULT_P = 0.012;
         static final double DEFAULT_D = 0.0;
@@ -929,15 +923,13 @@ public class TeleRedV5 extends LinearOpMode {
         private static final double RESTART_INTERVAL_SECONDS = 0.20;
         private static final double REST_SPEED_DEG_S = 5.0;
         private static final double ALIGNMENT_HYSTERESIS_DEGREES = 0.75;
-        private static final double REAR_PAUSE_DEGREES = 175.0;
-        private static final double REAR_RESUME_DEGREES = 170.0;
-        private static final double REAR_RECOVERY_SECONDS = 0.25;
         private static final double STALL_SECONDS = 1.0;
         private static final long PROGRESS_TICKS = 20; // About 0.23 turret degrees, above one-tick noise.
         private static final double WRONG_DIRECTION_SECONDS = 0.15;
-        private static final double WRONG_DIRECTION_TICKS = TurretTracking.TICKS_PER_DEGREE;
+        private static final double WRONG_DIRECTION_TICKS = TurretAngle.TICKS_PER_DEGREE;
         private static final int ODOMETRY_READY_SAMPLES = 2;
-        private double lastAngle = Double.NaN, lastTime, velocity, power, targetDegrees;
+        private long lastTicks;
+        private double lastTime = Double.NaN, velocity, power, targetDegrees;
         private double integralPower, previousError, previousIGain = Double.NaN;
         private double boostUntil = Double.NEGATIVE_INFINITY, nextBoostAt;
         private double boostPower;
@@ -945,9 +937,6 @@ public class TeleRedV5 extends LinearOpMode {
         private double progressTime, lastForwardTime;
         private long progressTicks, furthestForwardTicks;
         private boolean previousTracking, previousPositive, previousNegative, aligned;
-        private boolean hasTrackingTarget;
-        private boolean rearTravelPaused;
-        private double rearRecoverySince = Double.NaN, rearRecoverySide;
         private boolean waitingForOdometry;
         private int consecutiveReadySamples;
         private String fault;
@@ -956,10 +945,10 @@ public class TeleRedV5 extends LinearOpMode {
         /** Discard motion history when the encoder's software zero changes. */
         void rebase(double angle, long ticks, double now) {
             resetMotion(ticks, now);
-            lastAngle = angle;
+            lastTicks = ticks;
             lastTime = now;
             velocity = 0.0;
-            targetDegrees = angle;
+            targetDegrees = TurretAngle.wrap(angle);
             previousTracking = previousPositive = previousNegative = false;
             furthestForwardTicks = ticks;
             lastForwardTime = now;
@@ -984,9 +973,14 @@ public class TeleRedV5 extends LinearOpMode {
                 return fail("Invalid control settings or encoder angle");
             }
             double dt = now - lastTime;
-            if (!Double.isFinite(lastAngle) || dt <= 0) velocity = 0;
-            else velocity += dt / (0.035 + dt) * ((angle - lastAngle) / dt - velocity);
-            lastAngle = angle;
+            // Derive velocity from continuous encoder travel, including across 359 -> 0 degrees.
+            if (!Double.isFinite(dt) || dt <= 0) {
+                velocity = 0;
+            } else {
+                double measured = (ticks - lastTicks) / TurretAngle.TICKS_PER_DEGREE / dt;
+                velocity += dt / (0.035 + dt) * (measured - velocity);
+            }
+            lastTicks = ticks;
             lastTime = now;
             if (!Double.isFinite(velocity)) return fail("Invalid turret velocity");
             if (settings.i != previousIGain) integralPower = 0;
@@ -1001,13 +995,12 @@ public class TeleRedV5 extends LinearOpMode {
             if (fault != null) return stop();
             if (tracking && !positive && !negative) {
                 if (odometry == OdometryHealth.UNAVAILABLE) return fail("Odometry unavailable; check Pinpoint");
-                if (odometry == OdometryHealth.READY && (!Double.isFinite(target) || Math.abs(target) > 180)) {
+                if (odometry == OdometryHealth.READY && !Double.isFinite(target)) {
                     return fail("Tracking requires valid odometry and a distinct field point");
                 }
                 if (odometry == OdometryHealth.BAD_READ) {
                     waitingForOdometry = true;
                     consecutiveReadySamples = 0;
-                    rearRecoverySince = Double.NaN;
                 }
                 if (waitingForOdometry) {
                     // A bad packet does not invalidate the START encoder reference. Stay
@@ -1022,41 +1015,7 @@ public class TeleRedV5 extends LinearOpMode {
                     progressTicks = ticks;
                     progressTime = now;
                 }
-                // Stop immediately at the rear seam. Once the goal is clearly on the other
-                // side for a short interval, return THROUGH THE FRONT within the travel limits.
-                // Requiring error <=180 to resume would strand the stationary turret forever.
-                boolean longSweep = Math.abs(target - angle) > TurretAimController.LIMIT_DEGREES;
-                if (rearTravelPaused) {
-                    if (Math.abs(target) > REAR_RESUME_DEGREES) {
-                        rearRecoverySince = Double.NaN;
-                    } else if (!longSweep) {
-                        rearTravelPaused = false;
-                    } else {
-                        double side = Math.signum(target);
-                        if (Double.isNaN(rearRecoverySince) || side != rearRecoverySide) {
-                            rearRecoverySince = now;
-                            rearRecoverySide = side;
-                        }
-                        rearTravelPaused = now - rearRecoverySince < REAR_RECOVERY_SECONDS;
-                    }
-                    if (!rearTravelPaused) {
-                        progressTicks = ticks;
-                        progressTime = now;
-                    }
-                } else {
-                    boolean crossedSeam = hasTrackingTarget
-                            && Math.abs(target - targetDegrees) > TurretAimController.LIMIT_DEGREES;
-                    // After approving a return, its still-large error must not pause it again.
-                    rearTravelPaused = Math.abs(target) >= REAR_PAUSE_DEGREES || crossedSeam
-                            || (!hasTrackingTarget && longSweep);
-                    rearRecoverySince = Double.NaN;
-                }
-                if (rearTravelPaused) {
-                    aligned = false;
-                    return pauseTracking("REAR_TRAVEL_PAUSE", ticks, now);
-                }
-                targetDegrees = target;
-                hasTrackingTarget = true;
+                targetDegrees = TurretAngle.wrap(target);
             }
             if (!positive && !negative && !tracking) {
                 phase = "IDLE";
@@ -1084,7 +1043,7 @@ public class TeleRedV5 extends LinearOpMode {
                 integralPower = 0;
                 requested = positive ? settings.manualPower : -settings.manualPower;
             } else {
-                double error = targetDegrees - angle;
+                double error = TurretAngle.error(targetDegrees, angle);
                 double distance = Math.abs(error);
                 if (distance <= settings.angleToleranceDegrees) aligned = true;
                 else if (distance > settings.angleToleranceDegrees + ALIGNMENT_HYSTERESIS_DEGREES) aligned = false;
@@ -1155,12 +1114,6 @@ public class TeleRedV5 extends LinearOpMode {
             }
             if (!Double.isFinite(requested)) return fail("Nonfinite turret PIDF output; check gains");
             requested = clip(requested, settings.maxPower);
-            if ((angle >= TURRET_LIMIT_DEGREES && requested > 0)
-                    || (angle <= -TURRET_LIMIT_DEGREES && requested < 0)) {
-                phase = "TRAVEL_LIMIT";
-                boostUntil = Double.NEGATIVE_INFINITY;
-                return stop();
-            }
 
             // This timer spans pulses, approach, and coast; zero power cannot reset a real jam.
             if (Math.abs(ticks - progressTicks) >= PROGRESS_TICKS) {
@@ -1178,11 +1131,11 @@ public class TeleRedV5 extends LinearOpMode {
         }
 
         /** Resume with fresh motion history while retaining any unrelated controller fault. */
-        void resumeEncoder(double angle, long ticks, double now) {
+        void resumeEncoder(long ticks, double now) {
             String existingFault = fault;
             resetMotion(ticks, now);
             fault = existingFault;
-            lastAngle = angle;
+            lastTicks = ticks;
             lastTime = now;
             velocity = 0.0;
             furthestForwardTicks = ticks;
@@ -1193,9 +1146,6 @@ public class TeleRedV5 extends LinearOpMode {
         private void resetMotion(long ticks, double now) {
             fault = null;
             aligned = false;
-            hasTrackingTarget = false;
-            rearTravelPaused = false;
-            rearRecoverySince = Double.NaN;
             waitingForOdometry = false;
             consecutiveReadySamples = 0;
             integralPower = 0;

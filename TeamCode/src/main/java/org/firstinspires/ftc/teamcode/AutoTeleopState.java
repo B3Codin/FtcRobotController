@@ -30,7 +30,7 @@ final class AutoTeleopState {
         this.xMm = xMm;
         this.yMm = yMm;
         this.headingDegrees = headingDegrees;
-        // Keep the unwrapped angle so the teleops retain the physical turret travel limits.
+        // Preserve accumulated travel for V4. V5 restores the equivalent bearing in [0, 360).
         this.turretAngleDegrees = turretAngleDegrees;
         this.savedAtMillis = savedAtMillis;
     }
@@ -64,7 +64,7 @@ final class AutoTeleopState {
                     throw new IOException("Cannot create " + directory);
                 }
                 try (FileOutputStream output = new FileOutputStream(file)) {
-                    values.store(output, "AutoV1 -> V4 TeleOp; mm, CCW heading deg, clockwise turret deg");
+                    values.store(output, "Autonomous to TeleOp, mm, CCW heading deg, clockwise turret travel deg");
                     output.getFD().sync();
                 }
                 return file;

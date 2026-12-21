@@ -108,13 +108,14 @@ public final class TurretPIDTuningTest {
         near(TurretPIDTuning.TARGET_DEGREES, 50, "Up increases target angle");
         rig.press(X);
         rig.press(DOWN);
-        near(TurretPIDTuning.TARGET_DEGREES, -5, "Target can cross zero to the other side");
-        TurretPIDTuning.TARGET_DEGREES = 169;
+        near(TurretPIDTuning.TARGET_DEGREES, 355, "Down wraps from zero to 355");
         rig.press(UP);
-        near(TurretPIDTuning.TARGET_DEGREES, 170, "Target is capped below the rear pause");
-        TurretPIDTuning.TARGET_DEGREES = -169;
+        near(TurretPIDTuning.TARGET_DEGREES, 0, "Up wraps from 355 to zero");
+        TurretPIDTuning.TARGET_DEGREES = 180;
+        rig.press(UP);
+        near(TurretPIDTuning.TARGET_DEGREES, 185, "Step through the rear bearing");
         rig.press(DOWN);
-        near(TurretPIDTuning.TARGET_DEGREES, -170, "Negative target has the same limit");
+        near(TurretPIDTuning.TARGET_DEGREES, 180, "Step back to the rear bearing");
         rig.press(RIGHT);
         expect(rig.tuning.selectedSetting == 0, "Right wraps from target to P");
         rig.press(LEFT);
@@ -160,17 +161,46 @@ public final class TurretPIDTuningTest {
         defaults();
         near(rig.step(0), 0, "Valid gains cannot restart by themselves");
         TurretPIDTuning.TARGET_DEGREES = 180;
-        near(rig.press(A), 0, "Panels cannot request a target in the rear pause");
+        expect(rig.press(A) > 0, "A half turn from zero uses the clockwise tie break");
+        TurretPIDTuning.TARGET_DEGREES = Double.POSITIVE_INFINITY;
+        near(rig.step(0), 0, "Nonfinite target stops motion");
+        expect(!rig.tuning.running, "Bad target disarms the tuner");
         defaults();
         TurretPIDTuning.P = TurretPIDTuning.I = TurretPIDTuning.D = TurretPIDTuning.F = 0;
         near(rig.press(A), 0, "All-zero gains cannot produce breakaway pulses");
         expect(rig.tuning.status.contains("all zero"), "Explain all-zero gains");
     }
 
+    private static void wrappedMotion() {
+        defaults();
+        for (int direction : new int[] {-1, 1}) {
+            Rig rig = new Rig();
+            rig.press(Y);
+            // Start 6 degrees from zero after two complete turns.
+            rig.rawTicks -= direction * (2 * 30720 + 512);
+            TurretPIDTuning.TARGET_DEGREES = direction * 366;
+            expect(rig.press(A) * direction > 0, "PIDF uses the short turn through zero");
+            near(rig.tuning.angle, direction > 0 ? 354 : 6, "Display a wrapped encoder bearing");
+            near(rig.tuning.target, direction > 0 ? 6 : 354, "Normalize a Panels target");
+            rig.rawTicks += direction * 1024;
+            near(rig.step(0), 0, "Wrapped target stops at alignment");
+            expect(rig.tuning.status.equals("ON TARGET"), "Crossing zero completes alignment");
+        }
+        Rig rig = new Rig();
+        rig.press(Y);
+        TurretPIDTuning.TARGET_DEGREES = 360;
+        near(rig.press(A), 0, "360 degrees is straight ahead");
+        near(rig.tuning.target, 0, "Display zero for 360 degrees");
+        TurretPIDTuning.TARGET_DEGREES = 359;
+        near(rig.step(0), 0, "Alignment tolerance spans zero");
+        expect(rig.tuning.status.equals("ON TARGET"), "One degree left is within tolerance");
+    }
+
     public static void main(String[] args) {
         buttonsAndZero();
         settingControls();
         motionAndFaults();
+        wrappedMotion();
         defaults();
         System.out.println("Passed " + checks + " turret tuner checks.");
     }

@@ -18,9 +18,6 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 @TeleOp(name = "TurretPIDTuning", group = "Tuning")
 public class TurretPIDTuning extends LinearOpMode {
     private static final int ENCODER_PORT = 0;
-    static final double TICKS_PER_DEGREE = 8192.0 * (90.0 / 24.0) / 360.0;
-    // Stay clear of the teleop controller's rear-travel pause at +/-175 degrees.
-    static final double TARGET_LIMIT_DEGREES = 170.0;
     private static final double TARGET_STEP_DEGREES = 5.0;
     private static final String[] SETTINGS = {"P", "I", "D", "F", "Target angle"};
     private static final double[] GAIN_STEPS = {0.0001, 0.001, 0.01, 0.1, 1.0};
@@ -107,7 +104,8 @@ public class TurretPIDTuning extends LinearOpMode {
         telemetry.addData("Editing", "%s | step %.4f", SETTINGS[tuning.selectedSetting], tuning.step());
         telemetry.addData("Target (deg)", "%.1f", tuning.target);
         if (tuning.zeroEstablished) {
-            telemetry.addData("Actual / error (deg)", "%.1f / %+.1f", tuning.angle, tuning.target - tuning.angle);
+            telemetry.addData("Actual / error (deg)", "%.1f / %+.1f", tuning.angle,
+                    TurretAngle.error(tuning.target, tuning.angle));
         } else {
             telemetry.addData("Actual / error (deg)", "Set straight-ahead zero with Y");
         }
@@ -118,15 +116,14 @@ public class TurretPIDTuning extends LinearOpMode {
                 tuning.settings.minPower, tuning.settings.maxPower, tuning.settings.angleToleranceDegrees);
         telemetry.addLine("Gamepad 1: A run/stop | B stop | Y set straight-ahead zero + stop");
         telemetry.addLine("D-pad L/R select | Up/Down adjust | X zero selected setting");
-        telemetry.addLine("LB/RB smaller/larger gain step | Target step 5 deg (+/-170)");
+        telemetry.addLine("LB/RB smaller/larger gain step | Target step 5 deg (360 = 0)");
         if (init) telemetry.addLine("Align turret straight ahead, press Y, then START. A begins aiming.");
         telemetry.update();
     }
 
     static TurretAimController.Settings settings() {
-        double max = MAX_POWER;
-        return new TurretAimController.Settings(P, I, D, F, MIN_POWER, max,
-                0.2, max, 2 * TeleRedV5.TURRET_LIMIT_DEGREES, TOLERANCE_DEGREES);
+        return TurretAimController.Settings.continuous(P, I, D, F, MIN_POWER, MAX_POWER,
+                0.2, TOLERANCE_DEGREES);
     }
 
     static String settingsProblem(TurretAimController.Settings settings, double target) {
@@ -134,9 +131,7 @@ public class TurretPIDTuning extends LinearOpMode {
         if (settings.p == 0 && settings.i == 0 && settings.d == 0 && settings.f == 0) {
             return "PIDF are all zero";
         }
-        if (!Double.isFinite(target) || Math.abs(target) > TARGET_LIMIT_DEGREES) {
-            return "Target must be within +/-170 degrees";
-        }
+        if (!Double.isFinite(target)) return "Target must be a finite angle";
         return null;
     }
 
@@ -149,7 +144,7 @@ public class TurretPIDTuning extends LinearOpMode {
         private boolean encoderPaused;
         double target, angle, power;
         String status = "Align straight ahead, then press Y";
-        private int zeroTicks;
+        private final TurretAngle position = new TurretAngle();
         private boolean wasRunning, inputsSeeded;
         private boolean previousA, previousX, previousY, previousLeft, previousRight;
         private boolean previousUp, previousDown, previousLb, previousRb;
@@ -198,8 +193,7 @@ public class TurretPIDTuning extends LinearOpMode {
                 case 2: D = reset ? 0 : Math.max(0, D + change); break;
                 case 3: F = reset ? 0 : Math.max(0, F + change); break;
                 case 4:
-                    TARGET_DEGREES = reset ? 0 : Math.max(-TARGET_LIMIT_DEGREES,
-                            Math.min(TARGET_LIMIT_DEGREES, TARGET_DEGREES + change));
+                    TARGET_DEGREES = reset ? 0 : TurretAngle.wrap(TARGET_DEGREES + change);
                     break;
                 default: break;
             }
@@ -207,7 +201,7 @@ public class TurretPIDTuning extends LinearOpMode {
 
         double update(Integer rawTicks, double now) {
             settings = settings();
-            target = TARGET_DEGREES;
+            target = TurretAngle.wrap(TARGET_DEGREES);
             if (rawTicks == null) {
                 encoderPaused = true;
                 zeroRequested = false;
@@ -216,15 +210,16 @@ public class TurretPIDTuning extends LinearOpMode {
                 return power;
             }
             if (zeroRequested) {
-                zeroTicks = rawTicks;
+                position.reset(rawTicks, 0);
                 zeroEstablished = true;
                 controller.rebase(0, 0, now);
                 zeroRequested = false;
             }
-            long ticks = (long) rawTicks - zeroTicks;
-            angle = ticks / TICKS_PER_DEGREE;
+            position.sample(rawTicks);
+            long ticks = position.ticks();
+            angle = position.degrees();
             if (encoderPaused) {
-                controller.resumeEncoder(angle, ticks, now);
+                controller.resumeEncoder(ticks, now);
                 encoderPaused = false;
             }
             String problem = settingsProblem(settings, target);
@@ -237,10 +232,10 @@ public class TurretPIDTuning extends LinearOpMode {
             }
             if (running && !wasRunning) controller.rebase(angle, ticks, now);
             // Fixed robot-relative targets need no Pinpoint pose. Use the same
-            // V5 pulse/PIDF/coast logic, limits, stall and direction protection.
+            // V5 pulse/PIDF/coast logic, stall and direction protection.
             power = controller.update(angle, ticks, now, false, false, settings, running,
                     TeleRedV5.OdometryHealth.READY, target);
-            if ("FAULT".equals(controller.phase) || "TRAVEL_LIMIT".equals(controller.phase)) {
+            if ("FAULT".equals(controller.phase)) {
                 running = false;
                 status = controller.getState();
             } else if (running) {

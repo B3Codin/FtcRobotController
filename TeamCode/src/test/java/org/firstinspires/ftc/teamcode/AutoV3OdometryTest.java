@@ -48,7 +48,7 @@ public final class AutoV3OdometryTest {
         // Pivot is 48 mm behind the robot, so its field displacement rotates with heading.
         double[][] expectedPivots = {{952, -500}, {1000, -548}, {1048, -500}, {1000, -452}};
         for (int i = 0; i < expectedPivots.length; i++) {
-            JackbotsTeleOpv3.TurretTarget target = new JackbotsTeleOpv3.TurretTarget(
+            TeleRedV5.TurretTarget target = new TeleRedV5.TurretTarget(
                     1000, -500, Math.toRadians(90 * i));
             close(target.pivotX, expectedPivots[i][0], "Pivot X at heading " + 90 * i);
             close(target.pivotY, expectedPivots[i][1], "Pivot Y at heading " + 90 * i);
@@ -58,16 +58,17 @@ public final class AutoV3OdometryTest {
         Pose secondShot = checkPose(59.7311, 120.3437, 180, 3056.72998, -1517.16994, 90);
         Pose[] shots = {firstShot, secondShot};
         // The first shot faces the back goal; the second turns the chassis by 90 degrees.
-        double[] expectedTurretAngles = {0, -90};
+        double[] expectedTurretAngles = {0, 270};
         for (int i = 0; i < shots.length; i++) {
             Pose shot = shots[i];
-            JackbotsTeleOpv3.TurretTarget target = new JackbotsTeleOpv3.TurretTarget(
+            TeleRedV5.TurretTarget target = new TeleRedV5.TurretTarget(
                     shot.x(), shot.y(), shot.heading());
             close(target.goal.xMm, 2241, "Back shooting position selects the back goal X");
             close(target.goal.yMm, -1500, "Back shooting position selects the back goal Y");
             checks++;
             if (!Double.isFinite(target.idealTheta)
-                    || Math.abs(target.idealTheta - expectedTurretAngles[i]) > 5) {
+                    || target.idealTheta < 0 || target.idealTheta >= 360
+                    || Math.abs(TurretAngle.error(target.idealTheta, expectedTurretAngles[i])) > 5) {
                 throw new AssertionError("Back goal bearing should match the chassis heading at shot " + (i + 1));
             }
         }

@@ -23,6 +23,7 @@ public final class TeleV5TurretControlTest {
     private static final class Rig {
         final TeleBlueV5.TurretTracking blue = new TeleBlueV5.TurretTracking();
         final TeleRedV5.TurretTracking red = new TeleRedV5.TurretTracking();
+        double target = 45;
 
         Rig(boolean start, boolean homeHeld, AutoTeleopState saved) {
             if (start) {
@@ -37,10 +38,10 @@ public final class TeleV5TurretControlTest {
                     boolean left, boolean right, boolean home, boolean magnet, boolean odometryReady) {
             double bluePower = blue.update(START_TICKS + deltaTicks, now,
                     odometryReady ? TeleBlueV5.OdometryHealth.READY : TeleBlueV5.OdometryHealth.UNAVAILABLE,
-                    45, toggle, zero, left, right, home, magnet, SETTINGS);
+                    target, toggle, zero, left, right, home, magnet, SETTINGS);
             double redPower = red.update(START_TICKS + deltaTicks, now,
                     odometryReady ? TeleRedV5.OdometryHealth.READY : TeleRedV5.OdometryHealth.UNAVAILABLE,
-                    45, toggle, zero, left, right, home, magnet, SETTINGS);
+                    target, toggle, zero, left, right, home, magnet, SETTINGS);
             near(redPower, bluePower, "Both alliances command the same turret power");
             expect(red.state().equals(blue.state()), "Both alliances have the same turret state");
             return bluePower;
@@ -48,6 +49,11 @@ public final class TeleV5TurretControlTest {
 
         double home(int deltaTicks, double now, boolean a, boolean magnet) {
             return step(deltaTicks, now, false, false, false, false, a, magnet, false);
+        }
+
+        double aim(int deltaTicks, double now, double target) {
+            this.target = target;
+            return step(deltaTicks, now, false, false, false, false, false, false, true);
         }
 
         void angle(double expected) {
@@ -148,17 +154,71 @@ public final class TeleV5TurretControlTest {
         expect(rig.blue.state().contains("direction"), "Report the encoder direction fault");
 
         rig = new Rig();
-        near(rig.home((int) Math.ceil(190 * TICKS_PER_DEGREE), 0, true, false), 0,
-                "Homing obeys the right travel limit");
-        expect(rig.blue.state().equals("TRAVEL_LIMIT"), "Report the travel limit");
+        TeleBlueV5.TURRET_MAGNET_ANGLE_DEGREES = TeleRedV5.TURRET_MAGNET_ANGLE_DEGREES = 348.258;
+        near(rig.home(16214, 0, true, false), 0.2, "Homing starts past 190 degrees");
+        near(rig.home(30720, 0.5, false, false), 0.2, "Homing continues across zero");
+        near(rig.home(30900, 0.6, false, true), 0, "Magnet stops continuous homing");
+        rig.angle(348.258);
 
-        for (double invalid : new double[] {Double.NaN, Double.POSITIVE_INFINITY, 191, -191}) {
+        for (double invalid : new double[] {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
             TeleBlueV5.TURRET_MAGNET_ANGLE_DEGREES = TeleRedV5.TURRET_MAGNET_ANGLE_DEGREES = invalid;
             rig = new Rig();
             near(rig.home(0, 0, true, false), 0, "Invalid calibration never starts motion");
             rig.angle(0);
             expect(rig.blue.state().contains("valid TURRET_MAGNET_ANGLE_DEGREES"), "Explain invalid calibration");
         }
+    }
+
+    private static void continuousRotation() {
+        for (int direction : new int[] {-1, 1}) {
+            Rig rig = new Rig();
+            for (int i = 0; i <= 12; i++) {
+                int ticks = direction * i * 7680;
+                near(rig.step(ticks, i * 0.4, false, false, direction < 0, direction > 0,
+                        false, false, false), direction * 0.2, "Manual motion continues through three turns");
+                rig.angle((360 + direction * (i % 4) * 90) % 360);
+            }
+
+            rig = new Rig();
+            near(rig.aim(0, 0, 0), 0, "Finish startup before continuous tracking");
+            // Move the target 12 degrees per sample, with feedback one step behind.
+            for (int i = 0; i < 90; i++) {
+                double target = (360 + direction * ((i + 1) % 30) * 12) % 360;
+                double power = rig.aim(direction * i * 1024, (i + 1) * 0.25, target);
+                expect(power * direction > 0, "Track through zero and 180 without a pause or reversal");
+            }
+            near(rig.aim(direction * 90 * 1024, 22.75, 0), 0, "Align after three turns");
+            rig.angle(0);
+        }
+
+        Rig rig = new Rig(true, false, new AutoTeleopState(0, 0, 0, -366));
+        rig.angle(354);
+        near(rig.aim(0, 0, 6), 0.3, "Startup takes the short clockwise path across zero");
+        near(rig.aim(1024, 0.2, 6), 0, "Stop at 6 degrees after wrapping");
+        rig.angle(6);
+        near(rig.blue.controller.getVelocity(), 12 / 0.235, "Clockwise velocity across zero");
+        near(rig.red.controller.getVelocity(), 12 / 0.235, "Red clockwise velocity across zero");
+
+        rig = new Rig(true, false, new AutoTeleopState(0, 0, 0, 726));
+        rig.angle(6);
+        near(rig.aim(0, 0, 354), -0.3, "Startup takes the short counterclockwise path across zero");
+        near(rig.aim(-1024, 0.2, 354), 0, "Stop after crossing zero counterclockwise");
+        rig.angle(354);
+        near(rig.blue.controller.getVelocity(), -12 / 0.235, "Counterclockwise velocity across zero");
+
+        rig = new Rig(true, false, new AutoTeleopState(0, 0, 0, 171));
+        near(rig.aim(0, 0, 171), 0, "Finish startup before following a moving target");
+        expect(rig.aim(0, 0.02, 179) > 0, "Track into the rear sector");
+        expect(rig.aim(256, 0.12, 186) > 0, "Continue tracking past the rear");
+        near(rig.aim(1280, 0.30, 186), 0, "Align on the far side of 180");
+        rig.angle(186);
+        near(rig.aim(1280, 0.32, Double.NaN), 0, "Invalid field target stops motion");
+        expect(rig.blue.state().contains("FAULT"), "Invalid field target still faults");
+
+        near(new TeleBlueV5.TurretTarget(1481, -1594, 0).idealTheta, 270, "Blue left bearing");
+        near(new TeleRedV5.TurretTarget(1481, -1594, 0).idealTheta, 270, "Red left bearing");
+        expect(Double.isNaN(new TeleBlueV5.TurretTarget(1481, -1494, 0).idealTheta),
+                "A coincident pivot and goal cannot define a bearing");
     }
 
     private static void diagnostics() {
@@ -190,6 +250,7 @@ public final class TeleV5TurretControlTest {
             TeleBlueV5.TURRET_MAGNET_ANGLE_DEGREES = TeleRedV5.TURRET_MAGNET_ANGLE_DEGREES = 12.75;
             homingAndReference();
             operatorOverrides();
+            continuousRotation();
             startupAndProtection();
             diagnostics();
         } finally {

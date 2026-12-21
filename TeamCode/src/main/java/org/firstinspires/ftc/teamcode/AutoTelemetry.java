@@ -19,24 +19,30 @@ final class AutoTelemetry {
         telemetry.addData("Timeout", timedOut);
     }
 
+    static void turret(Telemetry telemetry, AutoTurret turret, boolean timedOut) {
+        telemetry.addLine("----------TURRET-----------");
+        telemetry.addData("Actual / target (deg)", "%s / %s",
+                formatValue(turret.angleDegrees()), formatValue(turret.targetDegrees()));
+        telemetry.addData("Error (deg)", formatValue(turret.errorDegrees()));
+        telemetry.addData("Timeout", timedOut);
+    }
+
     static void report(Telemetry telemetry, Pose poseMm, boolean positionTimedOut,
-                       double turretErrorDegrees, boolean turretTimedOut,
+                       AutoTurret turret, boolean turretTimedOut,
                        double frontRpmError, double backRpmError, boolean flywheelTimedOut) {
         telemetry.clearAll();
         position(telemetry, poseMm, positionTimedOut);
         telemetry.addLine("");
-        telemetry.addLine("----------TURRET-----------");
-        telemetry.addData("Error (deg)", formatError(turretErrorDegrees));
-        telemetry.addData("Timeout", turretTimedOut);
+        turret(telemetry, turret, turretTimedOut);
         telemetry.addLine("");
         telemetry.addLine("----------FLYWHEEL----------");
-        telemetry.addData("Front error (RPM)", formatError(frontRpmError));
-        telemetry.addData("Back error (RPM)", formatError(backRpmError));
+        telemetry.addData("Front error (RPM)", formatValue(frontRpmError));
+        telemetry.addData("Back error (RPM)", formatValue(backRpmError));
         telemetry.addData("Timeout", flywheelTimedOut);
         telemetry.update();
     }
 
-    private static String formatError(double value) {
+    private static String formatValue(double value) {
         return Double.isFinite(value) ? String.format(java.util.Locale.US, "%.2f", value) : "N/A";
     }
 
