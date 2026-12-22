@@ -14,7 +14,6 @@ import com.qualcomm.robotcore.hardware.NormalizedRGBA;
 import com.qualcomm.robotcore.hardware.PwmControl;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.ServoImplEx;
-import com.qualcomm.robotcore.hardware.configuration.typecontainers.MotorConfigurationType;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
@@ -72,18 +71,6 @@ public class JackbotsTeleOp extends LinearOpMode {
     private static final double BLOCK_CLOSED_POSITION = 0.1;
     private static final double BLOCK_OPEN_POSITION = 0.4;
 
-    // Front: geared 1150 RPM goBILDA Yellow Jacket (nominally 5.2:1). Back: direct-drive 6000 RPM.
-    private static final double FLY_FRONT_MOTOR_GEARING = 1.0 + 46.0 / 11.0;
-    private static final double FLY_FRONT_MOTOR_MAX_RPM = 1150.0;
-    private static final double FLY_BACK_MOTOR_GEARING = 1.0;
-    private static final double FLY_BACK_MOTOR_MAX_RPM = 6000.0;
-    private static final double FLYWHEEL_TICKS_PER_MOTOR_REV = 28.0;
-    // REV Hub velocity gains for both flywheels. I and D are held at zero.
-    private static final double FLY_FRONT_P = 60;
-    private static final double FLY_BACK_P = 20;
-    private static final double FLY_F = 12;
-    // Flywheel revolutions per gearbox output revolution.
-    private static final double FLYWHEEL_RATIO = 1.0;
     private static final double HEADING_OFFSET_DEGREES = 0.0;
     // Matches the tested direction in RollerTest; the right motor is reversed.
     private static final double INTAKE_ROLLER_POWER = -1.0;
@@ -157,12 +144,8 @@ public class JackbotsTeleOp extends LinearOpMode {
             configurePowerMotor(backRight, Constants.drivetrainConfig.backRightDirection.get());
             configurePowerMotor(rollLeft, DcMotor.Direction.FORWARD);
             configurePowerMotor(rollRight, DcMotor.Direction.REVERSE);
-            configureFlywheel(flyFront, FLY_FRONT_MOTOR_MAX_RPM, FLY_FRONT_MOTOR_GEARING,
-                    DcMotor.RunMode.RUN_USING_ENCODER);
-            configureFlywheel(flyBack, FLY_BACK_MOTOR_MAX_RPM, FLY_BACK_MOTOR_GEARING,
-                    DcMotor.RunMode.RUN_USING_ENCODER);
-            flyBack.setVelocityPIDFCoefficients(FLY_BACK_P, 0.0, 0.0, FLY_F);
-            flyFront.setVelocityPIDFCoefficients(FLY_FRONT_P, 0.0, 0.0, FLY_F);
+            FlywheelHardware.configureFrontVelocity(flyFront);
+            FlywheelHardware.configureBackVelocity(flyBack);
             configurePinpoint();
             configureTurretEncoder();
             ElapsedTime clock = new ElapsedTime();
@@ -212,10 +195,6 @@ public class JackbotsTeleOp extends LinearOpMode {
                     gamepad2.dpad_up, gamepad2.dpad_down, gamepad2.y);
             IntakeControl intake = new IntakeControl(gamepad1.y);
             RollerControl rollers = new RollerControl(gamepad1.left_bumper);
-            double frontTicksPerSecondPerRPM = flyFront.getMotorType().getTicksPerRev()
-                    / (60.0 * FLYWHEEL_RATIO);
-            double backTicksPerSecondPerRPM = flyBack.getMotorType().getTicksPerRev()
-                    / (60.0 * FLYWHEEL_RATIO);
 
             while (opModeIsActive()) {
                 boolean a = gamepad1.a;
@@ -302,8 +281,8 @@ public class JackbotsTeleOp extends LinearOpMode {
                 double frontFlywheelTargetRpm = runFlywheels ? requestedFrontRpm : 0.0;
                 double backFlywheelTargetRpm = runFlywheels ? requestedBackRpm : 0.0;
                 if (runFlywheels) {
-                    flyFront.setVelocity(frontFlywheelTargetRpm * frontTicksPerSecondPerRPM);
-                    flyBack.setVelocity(backFlywheelTargetRpm * backTicksPerSecondPerRPM);
+                    FlywheelHardware.setRpm(flyFront, frontFlywheelTargetRpm);
+                    FlywheelHardware.setRpm(flyBack, backFlywheelTargetRpm);
                 } else {
                     flyFront.setPower(0.0);
                     flyBack.setPower(0.0);
@@ -330,8 +309,8 @@ public class JackbotsTeleOp extends LinearOpMode {
                 telemetry.addData("Turret commanded power (both servos)", "%.2f", turretPower);
                 telemetry.addData("flyFront Target rpm", "%.0f", frontFlywheelTargetRpm);
                 telemetry.addData("flyBack Target rpm", "%.0f", backFlywheelTargetRpm);
-                telemetry.addData("flyFront rpm", "%.1f", flyFront.getVelocity() / frontTicksPerSecondPerRPM);
-                telemetry.addData("flyBack rpm", "%.1f", flyBack.getVelocity() / backTicksPerSecondPerRPM);
+                telemetry.addData("flyFront rpm", "%.1f", FlywheelHardware.readRpm(flyFront));
+                telemetry.addData("flyBack rpm", "%.1f", FlywheelHardware.readRpm(flyBack));
                 telemetry.update();
 
                 previousA = a;
@@ -664,19 +643,6 @@ public class JackbotsTeleOp extends LinearOpMode {
         motor.setDirection(direction);
         motor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-    }
-
-    private static void configureFlywheel(DcMotorEx motor, double maxRPM, double gearing,
-                                          DcMotor.RunMode runMode) {
-        motor.setPower(0.0);
-        motor.setDirection(DcMotor.Direction.FORWARD);
-        motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
-        MotorConfigurationType type = motor.getMotorType().clone();
-        type.setMaxRPM(maxRPM);
-        type.setTicksPerRev(FLYWHEEL_TICKS_PER_MOTOR_REV * gearing);
-        type.setGearing(gearing);
-        motor.setMotorType(type);
-        motor.setMode(runMode);
     }
 
     private void configurePinpoint() {

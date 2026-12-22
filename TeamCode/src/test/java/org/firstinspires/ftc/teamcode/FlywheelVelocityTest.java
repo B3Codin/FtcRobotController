@@ -26,6 +26,7 @@ public final class FlywheelVelocityTest {
         DcMotor.Direction direction;
         DcMotor.ZeroPowerBehavior zeroPowerBehavior;
         double power = 1;
+        double ticksPerSecond;
         int gainWrites;
         PIDFCoefficients gains;
         final DcMotorEx motor = (DcMotorEx) Proxy.newProxyInstance(
@@ -38,6 +39,8 @@ public final class FlywheelVelocityTest {
                         case "setDirection": direction = (DcMotor.Direction) args[0]; break;
                         case "setZeroPowerBehavior": zeroPowerBehavior = (DcMotor.ZeroPowerBehavior) args[0]; break;
                         case "setPower": power = (double) args[0]; break;
+                        case "setVelocity": ticksPerSecond = (double) args[0]; break;
+                        case "getVelocity": return ticksPerSecond;
                         case "setVelocityPIDFCoefficients":
                             gainWrites++;
                             gains = new PIDFCoefficients((double) args[0], (double) args[1],
@@ -49,19 +52,54 @@ public final class FlywheelVelocityTest {
                 });
     }
 
+    private static void gearedOutput() {
+        MotorSpy spy = new MotorSpy();
+        for (int sign : new int[] {-1, 1}) {
+            FlywheelHardware.setRpm(spy.motor, sign * 4000);
+            near(spy.ticksPerSecond, sign * 2800, "Full wheel speed uses the full motor encoder rate");
+            near(FlywheelHardware.readRpm(spy.motor), sign * 4000, "Signed full-speed telemetry");
+            FlywheelHardware.setRpm(spy.motor, sign * 1800);
+            near(spy.ticksPerSecond, sign * 1260, "Fixed shot target accounts for gearing");
+            spy.ticksPerSecond = sign * 42;
+            near(FlywheelHardware.readRpm(spy.motor), sign * 60, "One wheel revolution per second");
+            spy.ticksPerSecond = sign * 2870;
+            near(FlywheelHardware.readRpm(spy.motor), sign * 4100, "Actual overspeed remains visible");
+        }
+    }
+
+    private static void checkGearing(MotorSpy spy) {
+        near(spy.type.getTicksPerRev(), 42, "28 motor encoder ticks scale to 42 per wheel revolution");
+        near(spy.type.getMaxRPM(), 4000, "Geared wheel RPM rating");
+        near(spy.type.getGearing(), 1.5, "Three motor turns drive two wheel turns");
+    }
+
+    private static void matchConfigurations() {
+        MotorSpy front = new MotorSpy();
+        MotorSpy back = new MotorSpy();
+        FlywheelHardware.configureFrontVelocity(front.motor);
+        FlywheelHardware.configureBackVelocity(back.motor);
+        checkGearing(front);
+        checkGearing(back);
+        near(front.gains.p, 60, "Front velocity P is preserved");
+        near(back.gains.p, 20, "Back velocity P is preserved");
+
+        MotorSpy powerFront = new MotorSpy();
+        AutoV1.FrontFlywheel.configure(powerFront.motor);
+        checkGearing(powerFront);
+        expect(powerFront.mode == DcMotor.RunMode.RUN_WITHOUT_ENCODER, "Power mode still uses open-loop control");
+        expect(powerFront.direction == DcMotor.Direction.REVERSE, "Positive power keeps firing direction");
+        near(powerFront.power, 0, "Power mode starts stopped");
+        AutoV1.FrontFlywheel.setEnabled(powerFront.motor, true);
+        near(powerFront.power, 1, "Front wheel still uses full power");
+        AutoV1.FrontFlywheel.setEnabled(powerFront.motor, false);
+        near(powerFront.power, 0, "Front wheel stops on disable");
+    }
+
     private static void motorConfigurationAndLiveGains() {
-        near(-1000 * PIDTuning.ticksPerSecondPerRPM(0), -2418.181818181818,
-                "Front 1000 RPM includes the gearbox in encoder ticks/sec");
-        near(145.0909090909091 / PIDTuning.ticksPerSecondPerRPM(0), 60,
-                "One front output revolution per second measures 60 RPM");
-        near(-3000 * PIDTuning.ticksPerSecondPerRPM(1), -1400,
-                "Back 3000 RPM commands 1400 encoder ticks/sec with the requested direction");
-        near(2800 / PIDTuning.ticksPerSecondPerRPM(1), 6000,
-                "Back 2800 measured encoder ticks/sec is 6000 RPM");
         // Saved gains are intentionally tunable; they need not equal the initial F estimate.
-        expect(PIDTuning.settingsProblem(PIDTuning.gains(0), PIDTuning.FRONT_TARGET_RPM, 0) == null,
+        expect(PIDTuning.settingsProblem(PIDTuning.gains(0), PIDTuning.FRONT_TARGET_RPM) == null,
                 "Saved front tuning values are valid");
-        expect(PIDTuning.settingsProblem(PIDTuning.gains(1), PIDTuning.BACK_TARGET_RPM, 1) == null,
+        expect(PIDTuning.settingsProblem(PIDTuning.gains(1), PIDTuning.BACK_TARGET_RPM) == null,
                 "Saved back tuning values are valid");
 
         PIDTuning.FRONT_P = 2; PIDTuning.FRONT_I = 3; PIDTuning.FRONT_D = 4; PIDTuning.FRONT_F = 5;
@@ -70,14 +108,10 @@ public final class FlywheelVelocityTest {
             MotorSpy spy = new MotorSpy();
             MotorConfigurationType originalType = spy.type;
             originalType.setTicksPerRev(145.1);
-            PIDTuning.configureMotor(spy.motor, index);
+            FlywheelHardware.configureVelocity(spy.motor);
             expect(spy.type != originalType, "Motor type is cloned, never changed for other motors");
             near(originalType.getTicksPerRev(), 145.1, "Shared SDK configuration stays intact");
-            near(spy.type.getTicksPerRev(), index == 0 ? 145.0909090909091 : 28,
-                    "Each flywheel uses its own encoder ticks per output revolution");
-            near(spy.type.getMaxRPM(), index == 0 ? 1150 : 6000, "Each flywheel uses its own RPM rating");
-            near(spy.type.getGearing(), index == 0 ? 57.0 / 11.0 : 1,
-                    "Only the front flywheel uses a gearbox");
+            checkGearing(spy);
             near(spy.power, 0, "INIT leaves each motor off");
             expect(spy.mode == DcMotor.RunMode.RUN_USING_ENCODER, "Encoder feedback enabled");
             expect(spy.direction == DcMotor.Direction.FORWARD, "Signed targets determine direction");
@@ -114,7 +148,7 @@ public final class FlywheelVelocityTest {
                 PIDTuning.adjustTargetRPM(index, 100, false);
                 near(target(index), sign * 100, "Restart from zero preserves direction");
                 PIDTuning.adjustTargetRPM(index, 10000, false);
-                near(target(index), sign * (index == 0 ? 1150 : 6000), "Speed capped at each motor's rating");
+                near(target(index), sign * 4000, "Speed capped at the geared output rating");
                 PIDTuning.adjustTargetRPM(index, 0, true);
                 near(target(index), 0, "Reset zeros the RPM target");
                 PIDTuning.adjustTargetRPM(index, 100, false);
@@ -133,33 +167,29 @@ public final class FlywheelVelocityTest {
 
     private static void invalidSettings() {
         PIDFCoefficients valid = new PIDFCoefficients(1, 2, 3, 4);
-        for (int index = 0; index < 2; index++) {
-            double maxRPM = index == 0 ? 1150 : 6000;
-            for (double rpm : new double[] {-maxRPM, 0, maxRPM}) {
-                expect(PIDTuning.settingsProblem(valid, rpm, index) == null,
-                        "Each motor's rated speed boundaries are valid");
-            }
-            for (double rpm : new double[] {-maxRPM - 1, maxRPM + 1, Double.NaN, Double.POSITIVE_INFINITY}) {
-                expect(PIDTuning.settingsProblem(valid, rpm, index) != null, "Invalid Panels RPM cannot run");
-            }
-            for (double bad : new double[] {-1, Double.NaN, Double.POSITIVE_INFINITY}) {
-                PIDFCoefficients[] invalid = {
-                        new PIDFCoefficients(bad, 0, 0, 1), new PIDFCoefficients(0, bad, 0, 1),
-                        new PIDFCoefficients(0, 0, bad, 1), new PIDFCoefficients(1, 0, 0, bad)
-                };
-                for (PIDFCoefficients gains : invalid) {
-                    expect(PIDTuning.settingsProblem(gains, -1000, index) != null,
-                            "Invalid PIDF cannot reach the Hub");
-                }
-            }
-            expect(PIDTuning.settingsProblem(new PIDFCoefficients(0, 0, 0, 0), -1000, index) != null,
-                    "All-zero gains cannot run the motor");
+        for (double rpm : new double[] {-4000, -2000, 0, 4000}) {
+            expect(PIDTuning.settingsProblem(valid, rpm) == null, "Both wheels support the signed RPM range");
         }
-        expect(PIDTuning.settingsProblem(valid, -2000, 0) != null, "2000 RPM is too high for the front");
-        expect(PIDTuning.settingsProblem(valid, -2000, 1) == null, "2000 RPM remains valid for the back");
+        for (double rpm : new double[] {-4001, 4001, Double.NaN, Double.POSITIVE_INFINITY}) {
+            expect(PIDTuning.settingsProblem(valid, rpm) != null, "Invalid Panels RPM cannot run");
+        }
+        for (double bad : new double[] {-1, Double.NaN, Double.POSITIVE_INFINITY}) {
+            PIDFCoefficients[] invalid = {
+                    new PIDFCoefficients(bad, 0, 0, 1), new PIDFCoefficients(0, bad, 0, 1),
+                    new PIDFCoefficients(0, 0, bad, 1), new PIDFCoefficients(1, 0, 0, bad)
+            };
+            for (PIDFCoefficients gains : invalid) {
+                expect(PIDTuning.settingsProblem(gains, -1000) != null,
+                        "Invalid PIDF cannot reach the Hub");
+            }
+        }
+        expect(PIDTuning.settingsProblem(new PIDFCoefficients(0, 0, 0, 0), -1000) != null,
+                "All-zero gains cannot run the motor");
     }
 
     public static void main(String[] args) {
+        gearedOutput();
+        matchConfigurations();
         motorConfigurationAndLiveGains();
         rpmAdjustments();
         invalidSettings();

@@ -11,7 +11,6 @@ public final class FlywheelSpeed {
     public static volatile double BACK_DISTANCE_SQUARED_COEFFICIENT = 0.000162638;
     public static volatile double BACK_TRIM_RPM = 0.0;
     public static volatile double FRONT_AUTO_TARGET_RPM = -1150.0;
-    static final double BACK_MAX_RPM = 6000.0;
     static final double RPM_STEP = 100.0;
 
     private FlywheelSpeed() { }
@@ -36,12 +35,16 @@ public final class FlywheelSpeed {
     }
 
     static double validFrontTargetRpm(double rpm) {
-        return Double.isFinite(rpm) && rpm <= 0 && rpm >= -1150 ? rpm : Double.NaN;
+        return rpm == 0 || isValidShotRpm(rpm) ? rpm : Double.NaN;
     }
 
-    /** Keep the firing direction and clamp speed to the back motor's rating. */
+    static boolean isValidShotRpm(double rpm) {
+        return rpm < 0 && rpm >= -FlywheelHardware.MAX_RPM;
+    }
+
+    /** Keep the firing direction and limit speed at the geared output. */
     private static double firingRpm(double speed) {
-        return Double.isFinite(speed) ? -Math.max(0, Math.min(BACK_MAX_RPM, speed)) : Double.NaN;
+        return Double.isFinite(speed) ? -Math.max(0, Math.min(FlywheelHardware.MAX_RPM, speed)) : Double.NaN;
     }
 
     static final class TeleopControl {

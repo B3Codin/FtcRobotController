@@ -7,9 +7,6 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 
 @TeleOp(name = "testTurret", group = "Testing")
 public class testTurret extends LinearOpMode {
-    // 1:1 goBILDA 6000 RPM motors. Measure each motor shaft before the turret gearing.
-    private static final double MOTOR_TICKS_PER_REV = 28.0;
-
     @Override
     public void runOpMode() throws InterruptedException {
         DcMotorEx turretLeft = hardwareMap.get(DcMotorEx.class, "turretLeft");
@@ -34,8 +31,10 @@ public class testTurret extends LinearOpMode {
         telemetry.addLine("Hold gamepad1 RB: left positive, right negative");
         telemetry.addLine("D-pad up/down: adjust speed by 0.1 (0.0 to 1.0)");
         telemetry.addLine("Release both or hold both to stop.");
-        telemetry.addData("Encoder ticks/rev", "Using %.0f | configured L %.1f, R %.1f",
-                MOTOR_TICKS_PER_REV, turretLeft.getMotorType().getTicksPerRev(),
+        telemetry.addData("Geared output", "%.0f RPM max | %.0f ticks/rev",
+                FlywheelHardware.MAX_RPM, FlywheelHardware.TICKS_PER_REV);
+        telemetry.addData("Configured ticks/rev", "L %.1f, R %.1f",
+                turretLeft.getMotorType().getTicksPerRev(),
                 turretRight.getMotorType().getTicksPerRev());
         telemetry.addData("Power setting", "%.1f", speedSteps / 10.0);
         telemetry.update();
@@ -70,8 +69,8 @@ public class testTurret extends LinearOpMode {
                 turretLeft.setPower(leftPower);
                 turretRight.setPower(rightPower);
 
-                telemetry.addData("turretLeftRPM", "%.1f", motorRpm(turretLeft));
-                telemetry.addData("turretRightRPM", "%.1f", motorRpm(turretRight));
+                telemetry.addData("turretLeftRPM", "%.1f", FlywheelHardware.readRpm(turretLeft));
+                telemetry.addData("turretRightRPM", "%.1f", FlywheelHardware.readRpm(turretRight));
                 telemetry.addData("Power setting", "%.1f", speed);
                 telemetry.addData("turretLeft power", "%.1f", leftPower);
                 telemetry.addData("turretRight power", "%.1f", rightPower);
@@ -82,9 +81,5 @@ public class testTurret extends LinearOpMode {
             turretLeft.setPower(0.0);
             turretRight.setPower(0.0);
         }
-    }
-
-    private static double motorRpm(DcMotorEx motor) {
-        return motor.getVelocity() * 60.0 / MOTOR_TICKS_PER_REV;
     }
 }

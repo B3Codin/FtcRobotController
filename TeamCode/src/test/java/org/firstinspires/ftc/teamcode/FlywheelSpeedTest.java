@@ -46,7 +46,7 @@ public final class FlywheelSpeedTest {
             FlywheelSpeed.BACK_DISTANCE_SQUARED_COEFFICIENT = 0.0002;
             FlywheelSpeed.BACK_TRIM_RPM = 100;
             near(FlywheelSpeed.backTargetRpm(0, 0, 1000, 0), -1800, "Live coefficients and trim apply together");
-            near(FlywheelSpeed.backTargetRpm(0, 0, 10000, 0), -6000, "Long range respects the motor rating");
+            near(FlywheelSpeed.backTargetRpm(0, 0, 10000, 0), -4000, "Long range respects the geared limit");
             FlywheelSpeed.BACK_TRIM_RPM = -10000;
             near(FlywheelSpeed.backTargetRpm(0, 0, 0, 0), 0, "Negative trim cannot reverse firing direction");
             FlywheelSpeed.BACK_TRIM_RPM = 0;
@@ -66,9 +66,15 @@ public final class FlywheelSpeedTest {
                 expect(Double.isNaN(FlywheelSpeed.backTargetRpm(0, 0, 1000, 0)), "Invalid coefficient blocks auto RPM");
                 FlywheelSpeed.BACK_DISTANCE_SQUARED_COEFFICIENT = 0.0002;
             }
-            for (double invalid : new double[] {1, -1151, Double.NaN, Double.POSITIVE_INFINITY}) {
+            FlywheelSpeed.FRONT_AUTO_TARGET_RPM = -4000;
+            near(FlywheelSpeed.frontAutoTargetRpm(), -4000, "Front target accepts the geared limit");
+            near(FlywheelSpeed.validFrontTargetRpm(0), 0, "Manual front target can be off");
+            expect(FlywheelSpeed.isValidShotRpm(-4000), "Fixed shots can use the full geared speed");
+            expect(!FlywheelSpeed.isValidShotRpm(0), "Fixed shots require nonzero speed");
+            for (double invalid : new double[] {1, -4001, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
                 FlywheelSpeed.FRONT_AUTO_TARGET_RPM = invalid;
                 expect(Double.isNaN(FlywheelSpeed.frontAutoTargetRpm()), "Invalid front target blocks auto RPM");
+                expect(!FlywheelSpeed.isValidShotRpm(invalid), "Invalid fixed shot target is rejected");
             }
         } finally {
             FlywheelSpeed.BACK_BASE_RPM = base;
@@ -109,11 +115,14 @@ public final class FlywheelSpeedTest {
 
     private static void boundsAndUnavailableOdometry() {
         Rig rig = new Rig();
-        near(rig.step(true, false, false, -5950), -6000, "Up cannot exceed 6000 RPM");
-        rig.step(false, false, false, -5950);
-        near(rig.step(true, false, false, -5950), -6000, "Extra Up does not accumulate hidden trim at limit");
-        rig.step(false, false, false, -5950);
-        near(rig.step(false, true, false, -5950), -5900, "One Down responds immediately after saturation");
+        near(rig.step(true, false, false, -3950), -4000, "Up cannot exceed 4000 RPM");
+        rig.step(false, false, false, -3950);
+        near(rig.step(true, false, false, -3950), -4000, "Extra Up does not accumulate hidden trim at limit");
+        rig.step(false, false, false, -3950);
+        near(rig.step(false, true, false, -3950), -3900, "One Down responds immediately after saturation");
+        rig.step(false, false, true, -3950);
+        rig.manual = -5000;
+        near(rig.step(false, false, false, -3950), -4000, "Manual Panels speed respects the geared limit");
 
         rig = new Rig();
         near(rig.step(false, true, false, -50), 0, "Down reaches zero without reversing");

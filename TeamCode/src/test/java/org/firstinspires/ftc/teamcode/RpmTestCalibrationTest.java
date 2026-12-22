@@ -37,7 +37,7 @@ public final class RpmTestCalibrationTest {
                 near(backTargets[0], -1150, 0, "Front flywheel RPM also stays fixed for back-goal shots");
                 near(backTargets[1], targets[1], 1e-8, "Equal ranges to either goal give equal rear RPM");
                 for (int motor = 0; motor < 2; motor++) {
-                    expect(PIDTuning.settingsProblem(PIDTuning.gains(motor), targets[motor], motor) == null,
+                    expect(PIDTuning.settingsProblem(PIDTuning.gains(motor), targets[motor]) == null,
                             "Calibrated targets are valid for the existing velocity controllers");
                 }
             }

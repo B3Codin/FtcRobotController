@@ -14,6 +14,8 @@ import static org.firstinspires.ftc.teamcode.hive.HiveSolver.wrap;
  */
 final class HiveFusion {
     private static final long HISTORY_NS = 1_000_000_000L;
+    private static final double BASE_XY_SIGMA = 1.5;
+    private static final double BASE_HEADING_SIGMA = toRadians(4);
     private final ArrayDeque<Sample> history = new ArrayDeque<>();
     private Sample origin, last;
     private Pose initial, estimate;
@@ -68,6 +70,20 @@ final class HiveFusion {
     Pose pinpoint() { return project(initial, origin.pose, history.getLast().pose); }
     Pose fused() { return project(estimate, last.pose, history.getLast().pose); }
 
+    // TeleOp already has an alliance-relative start or autonomous handoff. Give it the
+    // weight of one close four-tag fix, so even the first camera frame faces the jump gate.
+    void seedFromOdometry() {
+        Sample sample = history.getLast();
+        initialize(sample, sample.pose, pow(BASE_XY_SIGMA, 2), pow(BASE_HEADING_SIGMA, 2));
+    }
+
+    private void initialize(Sample sample, Pose pose, double xyVar, double headingVar) {
+        origin = last = sample;
+        initial = estimate = pose;
+        p[0][0] = p[1][1] = xyVar;
+        p[2][2] = headingVar;
+    }
+
     String observe(long exposure, Pose vision, int tags, double distanceMeters) {
         if (last != null && exposure <= last.time) return "Out-of-order exposure";
         Sample sample = at(exposure);
@@ -75,12 +91,9 @@ final class HiveFusion {
 
         // Starting assumptions for bench tests. Calibrate with stationary field data.
         double scale = max(1, distanceMeters / 2.0) * sqrt(4.0 / tags);
-        double xyVar = pow(1.5 * scale, 2), headingVar = pow(toRadians(4) * scale, 2);
+        double xyVar = pow(BASE_XY_SIGMA * scale, 2), headingVar = pow(BASE_HEADING_SIGMA * scale, 2);
         if (last == null) {
-            origin = last = sample;
-            initial = estimate = vision;
-            p[0][0] = p[1][1] = xyVar;
-            p[2][2] = headingVar;
+            initialize(sample, vision, xyVar, headingVar);
             return "Aligned in software";
         }
         Pose prediction = project(estimate, last.pose, sample.pose);

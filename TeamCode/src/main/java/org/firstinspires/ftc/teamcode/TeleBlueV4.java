@@ -14,7 +14,6 @@ import com.qualcomm.robotcore.hardware.NormalizedRGBA;
 import com.qualcomm.robotcore.hardware.PwmControl;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.ServoImplEx;
-import com.qualcomm.robotcore.hardware.configuration.typecontainers.MotorConfigurationType;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
@@ -85,18 +84,6 @@ public class TeleBlueV4 extends LinearOpMode {
     private static final double FLOWER_UP_POSITION = 0.63;
     private static final double FLOWER_DOWN_POSITION = 0.52;
 
-    // Front: geared 1150 RPM goBILDA Yellow Jacket (nominally 5.2:1). Back: direct-drive 6000 RPM.
-    private static final double FLY_FRONT_MOTOR_GEARING = 1.0 + 46.0 / 11.0;
-    private static final double FLY_FRONT_MOTOR_MAX_RPM = 1150.0;
-    private static final double FLY_BACK_MOTOR_GEARING = 1.0;
-    private static final double FLY_BACK_MOTOR_MAX_RPM = 6000.0;
-    private static final double FLYWHEEL_TICKS_PER_MOTOR_REV = 28.0;
-    // REV Hub velocity gains for both flywheels, with I and D at zero.
-    private static final double FLY_FRONT_P = 60;
-    private static final double FLY_BACK_P = 20;
-    private static final double FLY_F = 12;
-    // Flywheel revolutions per gearbox output revolution.
-    private static final double FLYWHEEL_RATIO = 1.0;
     private static final double SHOOTER_SAMPLE_INTERVAL_S = 0.10;
     private static final double SHOOTER_READY_HOLD_S = 0.25;
     private static final double FRONT_READY_TOLERANCE_RPM = 75;
@@ -198,10 +185,8 @@ public class TeleBlueV4 extends LinearOpMode {
             configurePowerMotor(backRight, Constants.drivetrainConfig.backRightDirection.get());
             configurePowerMotor(rollLeft, DcMotor.Direction.FORWARD);
             configurePowerMotor(rollRight, DcMotor.Direction.REVERSE);
-            configureFlywheel(flyFront, FLY_FRONT_MOTOR_MAX_RPM, FLY_FRONT_MOTOR_GEARING, FLY_FRONT_P);
-            configureFlywheel(flyBack, FLY_BACK_MOTOR_MAX_RPM, FLY_BACK_MOTOR_GEARING, FLY_BACK_P);
-            double frontTicksPerSecondPerRPM = flyFront.getMotorType().getTicksPerRev() / (60.0 * FLYWHEEL_RATIO);
-            double backTicksPerSecondPerRPM = flyBack.getMotorType().getTicksPerRev() / (60.0 * FLYWHEEL_RATIO);
+            FlywheelHardware.configureFrontVelocity(flyFront);
+            FlywheelHardware.configureBackVelocity(flyBack);
             loadAutoState();
             configurePinpoint();
             configureTurretEncoder();
@@ -213,7 +198,7 @@ public class TeleBlueV4 extends LinearOpMode {
                 if (!sampleSensors()) return;
                 Pose2D pose = odo.getPosition();
                 calculateTurretTarget(pose);
-                sampleShooterDiagnostics(frontTicksPerSecondPerRPM, backTicksPerSecondPerRPM);
+                sampleShooterDiagnostics();
                 writeDiagnostics("SAMPLE", false);
                 reportDriverTelemetry();
                 idle();
@@ -226,7 +211,7 @@ public class TeleBlueV4 extends LinearOpMode {
                     savedAutoState);
             calculateTurretTarget(odo.getPosition());
             diagnosticPhase = "ACTIVE";
-            sampleShooterDiagnostics(frontTicksPerSecondPerRPM, backTicksPerSecondPerRPM);
+            sampleShooterDiagnostics();
             writeDiagnostics("START", true);
 
             intakeLeft.setPosition(INTAKE_LEFT_DOWN_POSITION);
@@ -342,8 +327,8 @@ public class TeleBlueV4 extends LinearOpMode {
                 double frontFlywheelTargetRpm = runFlywheels ? requestedFrontRpm : 0.0;
                 double backFlywheelTargetRpm = runFlywheels ? requestedBackRpm : 0.0;
                 if (runFlywheels) {
-                    flyFront.setVelocity(frontFlywheelTargetRpm * frontTicksPerSecondPerRPM);
-                    flyBack.setVelocity(backFlywheelTargetRpm * backTicksPerSecondPerRPM);
+                    FlywheelHardware.setRpm(flyFront, frontFlywheelTargetRpm);
+                    FlywheelHardware.setRpm(flyBack, backFlywheelTargetRpm);
                 } else {
                     flyFront.setPower(0.0);
                     flyBack.setPower(0.0);
@@ -356,7 +341,7 @@ public class TeleBlueV4 extends LinearOpMode {
                 diagnosticFlywheelsEnabled = runFlywheels;
                 diagnosticFrontTargetRpm = frontFlywheelTargetRpm;
                 diagnosticBackTargetRpm = backFlywheelTargetRpm;
-                sampleShooterDiagnostics(frontTicksPerSecondPerRPM, backTicksPerSecondPerRPM);
+                sampleShooterDiagnostics();
                 if (driverHeadingChanged) writeDiagnostics("DRIVER_HEADING_RESET", true);
                 writeDiagnostics(turretZeroed ? "TURRET_ZERO_RESET" : "SAMPLE", turretZeroed);
 
@@ -530,12 +515,12 @@ public class TeleBlueV4 extends LinearOpMode {
     }
 
     /** Share one set of measurements between the Driver Station and the CSV. */
-    private void sampleShooterDiagnostics(double frontScale, double backScale) {
+    private void sampleShooterDiagnostics() {
         double now = diagnosticClock.seconds();
         if (isStopRequested() || now - diagnosticShooterSampleAt < SHOOTER_SAMPLE_INTERVAL_S) return;
 
-        diagnosticFrontRpm = flyFront.getVelocity() / frontScale;
-        diagnosticBackRpm = flyBack.getVelocity() / backScale;
+        diagnosticFrontRpm = FlywheelHardware.readRpm(flyFront);
+        diagnosticBackRpm = FlywheelHardware.readRpm(flyBack);
         double voltage = batteryVoltageHub == null ? Double.NaN : batteryVoltageHub.getInputVoltage(VoltageUnit.VOLTS);
         // The Hub SDK can return zero as a placeholder when a voltage read fails.
         diagnosticBatteryVoltage = Double.isFinite(voltage) && voltage > 0 ? voltage : Double.NaN;
@@ -1267,19 +1252,6 @@ public class TeleBlueV4 extends LinearOpMode {
         motor.setDirection(direction);
         motor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-    }
-
-    private static void configureFlywheel(DcMotorEx motor, double maxRPM, double gearing, double velocityP) {
-        motor.setPower(0.0);
-        motor.setDirection(DcMotor.Direction.FORWARD);
-        motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
-        MotorConfigurationType type = motor.getMotorType().clone();
-        type.setMaxRPM(maxRPM);
-        type.setTicksPerRev(FLYWHEEL_TICKS_PER_MOTOR_REV * gearing);
-        type.setGearing(gearing);
-        motor.setMotorType(type);
-        motor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        motor.setVelocityPIDFCoefficients(velocityP, 0.0, 0.0, FLY_F);
     }
 
     private void loadAutoState() {

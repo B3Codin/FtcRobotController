@@ -2,6 +2,15 @@
 
 Use **HIVE - MT1 Localization Test** in the Driver Station TeleOp list. This test never commands motors or changes Pinpoint's pose. It works without Pinpoint. First check the camera with the robot stationary, then try the optional odometry comparison.
 
+## TeleRedV6 and TeleBlueV6
+
+V6 keeps the V5 controls and uses the corrected pose for field-relative drive, turret aiming and automatic flywheel RPM. Corrections start automatically during INIT once Pinpoint confirms the V5 starting pose or autonomous handoff. Gamepad 1 A still resets only the driver heading. **V6 can drive the robot after START.**
+
+- Use the camera setup below with a fixed chassis mount. **TeleRedV6** selects pipeline **0** and **TeleBlueV6** selects **1**. If you move the pipelines, update both the test and the slots in [HiveTeleOpLocalizer.java](../../TeamCode/src/main/java/org/firstinspires/ftc/teamcode/hive/HiveTeleOpLocalizer.java).
+- Check **Limelight** on the Driver Station for the selected pipeline, status and accepted correction count. A missing camera leaves V5 odometry in control. When tags disappear, Pinpoint keeps tracking from the last correction. The filter never writes a correction to the device.
+- The first fix must also agree with the predicted pose within 15 inches and 25°. If the count stays at zero with a jump warning, check the starting pose, saved handoff and map orientation. With the robot stationary, verify the displayed position and heading against a known mark on each alliance before driving.
+- The conversion places field center at (+72, −72) inches in V5 coordinates. Red rotates the flat map by 180° and blue keeps the map axes. This puts each alliance's goals on the positive Y side of center in its own frame. The V6 tracking CSV records raw Pinpoint in `local_x_mm,local_y_mm` and the pose used for aiming in `field_x_mm,field_y_mm,heading_ccw_deg`.
+
 ## 1. Prepare the Limelight 3A
 
 1. Plug the 3A into a computer using a USB data cable. Open [limelight.local:5801](http://limelight.local:5801) or use Limelight Hardware Manager. See the [3A quick start](https://docs.limelightvision.io/docs/docs-limelight/getting-started/limelight-3a).

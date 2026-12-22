@@ -20,7 +20,6 @@ import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.Servo;
-import com.qualcomm.robotcore.hardware.configuration.typecontainers.MotorConfigurationType;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.RobotLog;
 
@@ -103,8 +102,8 @@ public class AutoNew extends LinearOpMode {
                 .setExecute(this::updateAim)
                 .setDone(() -> readiness.update(clock.seconds(),
                         turret.aligned(),
-                        flyFront.getVelocity() * 60.0 / flyFront.getMotorType().getTicksPerRev(),
-                        flyBack.getVelocity() * 60.0 / flyBack.getMotorType().getTicksPerRev(),
+                        FlywheelHardware.readRpm(flyFront),
+                        FlywheelHardware.readRpm(flyBack),
                         commandedFrontRpm, commandedBackRpm,
                         FLY_FRONT_READY_TOLERANCE_RPM, FLY_BACK_READY_TOLERANCE_RPM,
                         FLYWHEEL_READY_HOLD_SECONDS))
@@ -216,10 +215,8 @@ public class AutoNew extends LinearOpMode {
 
     private void reportPosition() {
         positionTimeout.observePath(follower);
-        double frontError = commandedFrontRpm
-                - flyFront.getVelocity() * 60.0 / flyFront.getMotorType().getTicksPerRev();
-        double backError = commandedBackRpm
-                - flyBack.getVelocity() * 60.0 / flyBack.getMotorType().getTicksPerRev();
+        double frontError = commandedFrontRpm - FlywheelHardware.readRpm(flyFront);
+        double backError = commandedBackRpm - FlywheelHardware.readRpm(flyBack);
         AutoTelemetry.report(telemetry, odometryPose(), positionTimeout.timedOut(),
                 turret, activeShotReadiness != null && activeShotReadiness.turretTimedOut(),
                 frontError, backError, activeShotReadiness != null && activeShotReadiness.flywheelTimedOut());
@@ -228,14 +225,13 @@ public class AutoNew extends LinearOpMode {
     private void startFlywheels() {
         double frontRpm = FLY_FRONT_TARGET_RPM;
         double backRpm = FLY_BACK_TARGET_RPM;
-        if (!Double.isFinite(frontRpm) || frontRpm >= 0 || frontRpm < -1150
-                || !Double.isFinite(backRpm) || backRpm >= 0 || backRpm < -6000) {
+        if (!FlywheelSpeed.isValidShotRpm(frontRpm) || !FlywheelSpeed.isValidShotRpm(backRpm)) {
             throw new IllegalStateException("Invalid fixed flywheel RPM targets.");
         }
         commandedFrontRpm = frontRpm;
         commandedBackRpm = backRpm;
-        flyFront.setVelocity(commandedFrontRpm * flyFront.getMotorType().getTicksPerRev() / 60.0);
-        flyBack.setVelocity(commandedBackRpm * flyBack.getMotorType().getTicksPerRev() / 60.0);
+        FlywheelHardware.setRpm(flyFront, commandedFrontRpm);
+        FlywheelHardware.setRpm(flyBack, commandedBackRpm);
     }
 
     private void beginAim() {
@@ -267,9 +263,8 @@ public class AutoNew extends LinearOpMode {
             roller.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
             roller.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         }
-        // Same motor gearing and velocity gains as JackbotsTeleOpv3.
-        configureFlywheel(flyFront, 1150.0, 1.0 + 46.0 / 11.0, 60.0);
-        configureFlywheel(flyBack, 6000.0, 1.0, 20.0);
+        FlywheelHardware.configureFrontVelocity(flyFront);
+        FlywheelHardware.configureBackVelocity(flyBack);
 
         hubs = hardwareMap.getAll(LynxModule.class);
         for (LynxModule hub : hubs) {
@@ -283,18 +278,6 @@ public class AutoNew extends LinearOpMode {
         if (turretEncoderHub == null) {
             throw new IllegalStateException("Turret encoder Expansion Hub missing; check RS485 connection.");
         }
-    }
-
-    private static void configureFlywheel(DcMotorEx motor, double maxRpm, double gearing, double p) {
-        motor.setDirection(DcMotor.Direction.FORWARD);
-        motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
-        MotorConfigurationType type = motor.getMotorType().clone();
-        type.setMaxRPM(maxRpm);
-        type.setTicksPerRev(28.0 * gearing);
-        type.setGearing(gearing);
-        motor.setMotorType(type);
-        motor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        motor.setVelocityPIDFCoefficients(p, 0.0, 0.0, 12.0);
     }
 
     private int readTurretTicks() {
